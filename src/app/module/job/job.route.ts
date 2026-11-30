@@ -17,7 +17,9 @@ router.get('/closing-soon', jobController.getClosingSoonJobs);
 router.get('/deadline-today', jobController.getDeadlineTodayJobs);
 router.get('/todays-jobs', jobController.getTodaysJobs);
 router.get('/featured-jobs', jobController.getFeaturedJobs);
+router.get('/featured', jobController.getFeaturedJobs);
 router.get('/latest-jobs', jobController.getLatestJobs);
+router.get('/latest', jobController.getLatestJobs);
 router.get('/updated-circulars', jobController.getUpdatedCirculars);
 
 // 3. Reports & Subscriptions
