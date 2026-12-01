@@ -68,7 +68,7 @@ export const adminService = {
       completedApplications,
       walletSum,
     ] = await Promise.all([
-      prisma.candidate.count(),
+      prisma.candidate.count({ where: { role: { not: 'ADMIN' } } }),
       prisma.jobCircular.count(),
       prisma.applicationRequest.count(),
       prisma.applicationRequest.count({ where: { status: ApplicationStatus.PENDING } }),
@@ -91,7 +91,7 @@ export const adminService = {
 
   getAllCandidates: async (page = 1, limit = 50, searchTerm = '') => {
     const skip = (page - 1) * limit;
-    const where: any = {};
+    const where: any = { role: { not: 'ADMIN' } };
 
     if (searchTerm) {
       where.OR = [
@@ -535,15 +535,20 @@ export const adminService = {
   },
 
   createCategory: async (data: any) => {
-    const id = data.id || data.slug || `cat-${Date.now().toString(36)}`;
-    const slug = data.slug || id;
+    const titleBn = String(data.titleBn || data.nameBn || data.title || '').trim();
+    const titleEn = String(data.titleEn || data.nameEn || titleBn).trim();
+    if (!titleBn) {
+      throw new AppError(status.BAD_REQUEST, 'ক্যাটাগরির বাংলা নাম প্রদান করুন।');
+    }
+    const id = String(data.id || data.slug || `cat-${Date.now().toString(36)}`).replace(/^\/+/, '');
+    const slug = String(data.slug || id).replace(/^\/+/, '');
 
     const created = await prisma.category.create({
       data: {
         id,
         slug,
-        titleBn: data.titleBn,
-        titleEn: data.titleEn || data.titleBn,
+        titleBn,
+        titleEn,
         icon: data.icon || 'Briefcase',
         description: data.description || null,
         parentSlug: data.parentSlug || null,
@@ -552,16 +557,18 @@ export const adminService = {
       },
     });
     await recordAdminAudit('CREATE_CATEGORY', 'Category', id);
-    return created;
+    return { ...created, nameBn: created.titleBn, nameEn: created.titleEn };
   },
 
   updateCategory: async (id: string, data: any) => {
-    return await prisma.category.update({
+    const titleBn = data.titleBn ?? data.nameBn;
+    const titleEn = data.titleEn ?? data.nameEn;
+    const updated = await prisma.category.update({
       where: { id },
       data: {
-        ...(data.slug !== undefined ? { slug: data.slug } : {}),
-        ...(data.titleBn !== undefined ? { titleBn: data.titleBn } : {}),
-        ...(data.titleEn !== undefined ? { titleEn: data.titleEn } : {}),
+        ...(data.slug !== undefined ? { slug: String(data.slug).replace(/^\/+/, '') } : {}),
+        ...(titleBn !== undefined ? { titleBn } : {}),
+        ...(titleEn !== undefined ? { titleEn } : {}),
         ...(data.icon !== undefined ? { icon: data.icon } : {}),
         ...(data.description !== undefined ? { description: data.description } : {}),
         ...(data.parentSlug !== undefined ? { parentSlug: data.parentSlug } : {}),
@@ -569,6 +576,7 @@ export const adminService = {
         ...(data.orderIndex !== undefined ? { orderIndex: Number(data.orderIndex) } : {}),
       },
     });
+    return { ...updated, nameBn: updated.titleBn, nameEn: updated.titleEn };
   },
 
   deleteCategory: async (id: string, reassignTo?: string) => {
@@ -1260,15 +1268,17 @@ export const adminService = {
   },
 
   createCoupon: async (data: any) => {
+    const rawType = String(data.discountType || 'FIXED').toUpperCase();
+    const discountType = rawType === 'PERCENTAGE' || rawType === 'PERCENT' ? 'PERCENTAGE' : 'FIXED';
     return await prisma.coupon.create({
       data: {
-        code: data.code.trim().toUpperCase(),
-        discountType: data.discountType || 'FIXED',
-        discountValue: Number(data.discountValue),
+        code: String(data.code || '').trim().toUpperCase(),
+        discountType,
+        discountValue: Number(data.discountValue ?? data.value ?? 0),
         minSpend: data.minSpend ? Number(data.minSpend) : null,
         maxDiscount: data.maxDiscount ? Number(data.maxDiscount) : null,
         usageLimit: data.usageLimit ? Number(data.usageLimit) : null,
-        status: data.status || 'ACTIVE',
+        status: (String(data.status || 'ACTIVE').toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE') as any,
         expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
       },
     });
@@ -1290,9 +1300,9 @@ export const adminService = {
   createRaffle: async (data: any) => {
     return await prisma.raffleCampaign.create({
       data: {
-        title: data.title,
-        rewardAmount: Number(data.rewardAmount),
-        status: data.status || 'active',
+        title: String(data.title || 'নতুন র‍্যাফেল ক্যাম্পেইন').trim(),
+        rewardAmount: Number(data.rewardAmount ?? data.prizeAmount ?? data.amount ?? 0),
+        status: String(data.status || 'active'),
       },
     });
   },
@@ -1305,11 +1315,12 @@ export const adminService = {
   },
 
   createPage: async (data: any) => {
-    const id = data.id || data.slug || `page-${Date.now().toString(36)}`;
+    const rawId = String(data.id || data.slug || `page-${Date.now().toString(36)}`).replace(/^\/+/, '');
+    const cleanSlug = String(data.slug || rawId).replace(/^\/+/, '');
     return await prisma.pageRecord.create({
       data: {
-        id,
-        slug: data.slug || id,
+        id: rawId,
+        slug: cleanSlug,
         title: data.title,
         metaTitle: data.metaTitle || null,
         metaDescription: data.metaDescription || null,
@@ -1320,18 +1331,30 @@ export const adminService = {
   },
 
   updatePage: async (id: string, data: any) => {
+    const clean = String(id || '').replace(/^\/+/, '');
+    const existing = await prisma.pageRecord.findFirst({
+      where: { OR: [{ id }, { id: clean }, { slug: clean }, { slug: `/${clean}` }] },
+    });
+    if (!existing) throw new AppError(status.NOT_FOUND, 'পৃষ্ঠা খুঁজে পাওয়া যায়নি।');
     const allowed: any = {};
     for (const k of ['slug', 'title', 'metaTitle', 'metaDescription', 'status', 'sections', 'revisions', 'publishedAt', 'version']) {
-      if (data[k] !== undefined) allowed[k] = data[k];
+      if (data[k] !== undefined) {
+        allowed[k] = k === 'slug' ? String(data[k]).replace(/^\/+/, '') : data[k];
+      }
     }
     return await prisma.pageRecord.update({
-      where: { id },
+      where: { id: existing.id },
       data: allowed,
     });
   },
 
   deletePage: async (id: string) => {
-    await prisma.pageRecord.delete({ where: { id } });
+    const clean = String(id || '').replace(/^\/+/, '');
+    const existing = await prisma.pageRecord.findFirst({
+      where: { OR: [{ id }, { id: clean }, { slug: clean }, { slug: `/${clean}` }] },
+    });
+    if (!existing) throw new AppError(status.NOT_FOUND, 'পৃষ্ঠা খুঁজে পাওয়া যায়নি।');
+    await prisma.pageRecord.delete({ where: { id: existing.id } });
     return { success: true };
   },
 

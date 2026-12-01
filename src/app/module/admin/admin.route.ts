@@ -24,11 +24,13 @@ router.delete('/candidates/:id', adminExtendedController.deleteCandidate);
 // Applications & Applicant Copy Upload
 router.get('/applications', adminController.getApplications);
 router.put('/applications/:id/status', adminController.updateApplicationStatus);
+router.patch('/applications/:id', adminController.updateApplicationStatus);
 router.post('/upload-applicant-copy', applicantCopyUpload.single('file'), adminExtendedController.uploadApplicantCopy);
 
 // Jobs CRUD & AI Generator
 router.get('/jobs', adminController.getJobs);
 router.post('/jobs', adminController.createJob);
+router.put('/jobs', adminController.updateJob);
 router.patch('/jobs', adminController.bulkUpdateJobStatus);
 router.delete('/jobs', adminController.bulkDeleteJobs);
 router.put('/jobs/:id', adminController.updateJob);
@@ -77,6 +79,9 @@ router.post('/verification/:id/correct-field', adminController.correctField);
 router.get('/verification/usage', adminExtendedController.getOperationsOverview);
 router.get('/certificates/queue', adminExtendedController.getCertificatesQueue);
 router.post('/certificates/verify', adminExtendedController.verifyCertificate);
+router.get('/documents', adminExtendedController.getCertificatesQueue);
+router.post('/documents/verify', adminExtendedController.verifyCertificate);
+router.patch('/documents/:id', adminExtendedController.verifyCertificate);
 
 // Testing Spider Hub
 router.get('/testing/runs', adminController.getTestingRuns);

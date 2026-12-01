@@ -349,7 +349,10 @@ export const jobService = {
       data: {
         id: trackingCode,
         jobId: payload.jobId || 'GENERAL',
+        jobTitle: payload.jobTitle || null,
         candidateEmail: payload.reporterEmail || payload.reporterPhone || null,
+        reporterName: payload.reporterName || null,
+        reporterPhone: payload.reporterPhone || null,
         reason: payload.issueLabel || payload.issueType,
         details: JSON.stringify({
           jobTitle: payload.jobTitle,

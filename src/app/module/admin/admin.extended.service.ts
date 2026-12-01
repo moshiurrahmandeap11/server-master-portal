@@ -104,9 +104,11 @@ export const adminExtendedService = {
     const allocated = Number(budget.monthlyBudget || 100000);
 
     return {
-      expenses: expenses.map((e) => ({ ...e, amount: Number(e.amount) })),
+      expenses: expenses.map((e) => ({ ...e, amount: Number(e.amount), amountBdt: Number(e.amount) })),
       budget: {
         allocated,
+        monthlyBudgetBdt: allocated,
+        annualBudgetBdt: allocated * 12,
         spent: totalSpent,
         remaining: Math.max(0, allocated - totalSpent),
         marketingCap: Number(budget.marketingCap || 25000),
@@ -165,7 +167,9 @@ export const adminExtendedService = {
 
     const updateData: any = {};
     for (const k of ['name', 'nameBn', 'phone', 'district', 'division', 'adminNote', 'isEmailVerified', 'isVerified', 'role', 'status']) {
-      if (data[k] !== undefined) updateData[k] = data[k];
+      if (data[k] !== undefined) {
+        updateData[k] = k === 'status' ? String(data[k]).toUpperCase() : data[k];
+      }
     }
 
     if (data.newPassword && String(data.newPassword).length >= 6) {
@@ -371,10 +375,15 @@ export const adminExtendedService = {
   },
 
   getJobReportsWithCounts: async () => {
-    const reports = await prisma.jobReport.findMany({ orderBy: { createdAt: 'desc' } });
+    const rawReports = await prisma.jobReport.findMany({ orderBy: { createdAt: 'desc' } });
+    const reports = rawReports.map((r) => ({
+      ...r,
+      adminNotes: r.resolutionNote || '',
+    }));
     const counts = {
       total: reports.length,
       pending: reports.filter((r) => r.status === 'pending').length,
+      investigating: reports.filter((r) => r.status === 'investigating').length,
       resolved: reports.filter((r) => r.status === 'resolved').length,
       dismissed: reports.filter((r) => r.status === 'dismissed').length,
     };
@@ -777,7 +786,8 @@ export const adminExtendedService = {
 
   updateBudget: async (data: any) => {
     const update: any = { updatedBy: 'ADMIN-SUPER' };
-    if (data.monthlyBudget !== undefined) update.monthlyBudget = Number(data.monthlyBudget);
+    const rawMonthly = data.monthlyBudget ?? data.monthlyBudgetBdt ?? data.allocated;
+    if (rawMonthly !== undefined) update.monthlyBudget = Number(rawMonthly);
     if (data.marketingCap !== undefined) update.marketingCap = Number(data.marketingCap);
     if (data.infraCap !== undefined) update.infraCap = Number(data.infraCap);
     return await prisma.operationBudget.upsert({

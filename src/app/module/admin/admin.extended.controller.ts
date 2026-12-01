@@ -147,11 +147,12 @@ export const adminExtendedController = {
   patchJobReport: catchAsync(async (req: Request, res: Response) => {
     const id = req.params.id || req.body?.id;
     const statusVal = req.body?.status || 'resolved';
+    const note = req.body?.resolutionNote ?? req.body?.adminNotes ?? req.body?.adminNote;
     const report = await prisma.jobReport.update({
       where: { id },
       data: {
         status: statusVal,
-        ...(req.body?.resolutionNote !== undefined ? { resolutionNote: req.body.resolutionNote } : {}),
+        ...(note !== undefined ? { resolutionNote: note } : {}),
       },
     });
     return res.status(200).json({ success: true, message: 'রিপোর্ট আপডেট হয়েছে।', report, data: report });

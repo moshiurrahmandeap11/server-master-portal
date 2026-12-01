@@ -6,6 +6,7 @@ import { ApplicationStatus } from '../../../generated/prisma';
 import { jwtUtils } from '../../utils/jwt';
 import { CookieUtils } from '../../utils/cookie';
 import { prisma } from '../../lib/prisma';
+import { env } from '../../config/env';
 
 export const adminController = {
   getStats: catchAsync(async (_req: Request, res: Response) => {
@@ -117,7 +118,8 @@ export const adminController = {
   }),
 
   updateJob: catchAsync(async (req: Request, res: Response) => {
-    const result = await adminService.updateJob(req.params.id, req.body);
+    const targetId = req.params.id || req.body?.id || req.body?.jobId;
+    const result = await adminService.updateJob(targetId, req.body);
 
     return res.status(200).json({
       success: true,
@@ -442,6 +444,22 @@ export const adminController = {
     const candidateId = req.body?.candidateId || req.params.candidateId;
     const candidate = await adminService.getCandidateById(candidateId);
 
+    // Preserve current admin token so returning to /admin does not require PIN re-login
+    const currentAdminToken =
+      CookieUtils.getCookie(req, 'accessToken') ||
+      CookieUtils.getCookie(req, 'cs_access_token');
+    if (currentAdminToken) {
+      const isSecure = env.COOKIE_SECURE;
+      res.cookie('cs_admin_backup_token', currentAdminToken, {
+        httpOnly: true,
+        secure: isSecure,
+        sameSite: (isSecure ? 'none' : 'lax') as 'none' | 'lax',
+        path: '/',
+        maxAge: 24 * 60 * 60 * 1000,
+        ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
+      });
+    }
+
     const tokenPayload = {
       candidateId: candidate.id,
       email: candidate.email,
@@ -472,7 +490,25 @@ export const adminController = {
     });
   }),
 
-  stopImpersonation: catchAsync(async (_req: Request, res: Response) => {
+  stopImpersonation: catchAsync(async (req: Request, res: Response) => {
+    const backupToken = CookieUtils.getCookie(req, 'cs_admin_backup_token');
+    if (backupToken) {
+      const verified = jwtUtils.verifyAccessToken(backupToken);
+      if (verified.success && verified.data && verified.data.role === 'ADMIN') {
+        const freshAccess = jwtUtils.createAccessToken(verified.data);
+        const freshRefresh = jwtUtils.createRefreshToken({ candidateId: verified.data.candidateId }, '24h');
+        CookieUtils.setAuthCookies(res, freshAccess, freshRefresh, false);
+        res.clearCookie('cs_admin_backup_token', { path: '/' });
+        if (env.COOKIE_DOMAIN) {
+          res.clearCookie('cs_admin_backup_token', { path: '/', domain: env.COOKIE_DOMAIN });
+        }
+        return res.status(200).json({
+          success: true,
+          restoredAdmin: true,
+          message: 'ইমপারসোনেশন বন্ধ করে অ্যাডমিন সেশন পুনরুদ্ধার করা হয়েছে।',
+        });
+      }
+    }
     CookieUtils.clearAuthCookies(res);
     return res.status(200).json({
       success: true,

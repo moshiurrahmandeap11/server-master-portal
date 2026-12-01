@@ -13,6 +13,15 @@ export const contactController = {
       throw new AppError(status.BAD_REQUEST, 'নাম, মোবাইল নম্বর এবং বার্তার বিবরণ আবশ্যক।');
     }
 
+    const normalizedPhone = String(phone)
+      .trim()
+      .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
+      .replace(/[\s\-+]/g, '')
+      .replace(/^88/, '');
+    if (!/^01[3-9]\d{8}$/.test(normalizedPhone)) {
+      throw new AppError(status.BAD_REQUEST, 'সঠিক ১১ সংখ্যার বাংলাদেশী মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।');
+    }
+
     const ticketId = `TCK-2026-${Math.floor(1000 + Math.random() * 9000)}`;
     const fullSubject = subject || (category ? `[${category}] সাধারণ অনুসন্ধান` : 'সাধারণ অনুসন্ধান');
 
@@ -21,8 +30,8 @@ export const contactController = {
         id: ticketId,
         ticketId,
         name: name.trim(),
-        phone: phone.trim(),
-        email: email ? email.trim().toLowerCase() : 'support@chakrisheba.com',
+        phone: normalizedPhone,
+        email: email ? email.trim().toLowerCase() : 'support@moshiur.pro',
         subject: fullSubject,
         category: category || 'general',
         message: message.trim(),
@@ -75,11 +84,40 @@ export const contactController = {
       });
     }
 
-    if (phone && isStaff) {
-      const messages = await prisma.contactMessage.findMany({
-        where: { phone: phone.trim() },
+    if (phone) {
+      const normalizedPhone = String(phone)
+        .trim()
+        .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
+        .replace(/[\s\-+]/g, '')
+        .replace(/^88/, '');
+
+      if (!isStaff && !/^01[3-9]\d{8}$/.test(normalizedPhone)) {
+        return res.status(400).json({
+          success: false,
+          error: 'অনুগ্রহ করে সঠিক ১১ সংখ্যার মোবাইল নম্বর (01XXXXXXXXX) অথবা টিকেট আইডি (TCK-...) দিন।',
+        });
+      }
+
+      const rawMessages = await prisma.contactMessage.findMany({
+        where: {
+          OR: [{ phone: phone.trim() }, { phone: normalizedPhone }],
+        },
         orderBy: { createdAt: 'desc' },
+        take: 20,
       });
+
+      const messages = isStaff
+        ? rawMessages
+        : rawMessages.map((t) => ({
+            id: t.id,
+            ticketId: t.ticketId || t.id,
+            subject: t.subject,
+            category: t.category,
+            status: t.status,
+            replyNotes: t.replyNotes,
+            createdAt: t.createdAt,
+            updatedAt: t.updatedAt,
+          }));
 
       return res.status(200).json({
         success: true,
