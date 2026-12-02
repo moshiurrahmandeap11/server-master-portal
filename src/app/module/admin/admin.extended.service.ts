@@ -781,11 +781,22 @@ export const adminExtendedService = {
   getMatchingConfig: async () => {
     let cfg = await prisma.matchingConfig.findUnique({ where: { id: 'global' } });
     if (!cfg) cfg = await prisma.matchingConfig.create({ data: { id: 'global' } });
-    const [candidatesCount, jobsCount] = await Promise.all([
-      prisma.candidate.count(),
-      prisma.jobCircular.count({ where: { status: JobStatus.PUBLISHED } }),
+    const [candidatesCount, candidatesWithEdu, jobsCount] = await Promise.all([
+      prisma.candidate.count({ where: { role: { not: UserRole.ADMIN } } }),
+      prisma.candidate.count({ where: { role: { not: UserRole.ADMIN }, educations: { some: {} } } }),
+      prisma.jobCircular.count({ where: { status: JobStatus.PUBLISHED, deletedAt: null } }),
     ]);
-    return { config: cfg, health: { candidatesIndexed: candidatesCount, jobsIndexed: jobsCount, status: 'healthy' } };
+    const health = {
+      candidatesIndexed: candidatesCount,
+      jobsIndexed: jobsCount,
+      totalPublishedJobs: jobsCount,
+      activeCircularsForMatching: jobsCount,
+      totalCandidates: candidatesCount,
+      candidatesWithSkillsCount: candidatesWithEdu,
+      candidatesWithCompleteProfilesCount: candidatesWithEdu,
+      status: 'healthy',
+    };
+    return { config: cfg, health, data: health };
   },
 
   updateMatchingConfig: async (data: any) => {
