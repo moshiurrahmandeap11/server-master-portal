@@ -398,10 +398,24 @@ export const adminExtendedService = {
 
   getJobReportsWithCounts: async () => {
     const rawReports = await prisma.jobReport.findMany({ orderBy: { createdAt: 'desc' } });
-    const reports = rawReports.map((r) => ({
-      ...r,
-      adminNotes: r.resolutionNote || '',
-    }));
+    const reports = rawReports.map((r) => {
+      let parsed: any = null;
+      if (r.details && r.details.trim().startsWith('{')) {
+        try {
+          parsed = JSON.parse(r.details);
+        } catch {}
+      }
+      return {
+        ...r,
+        jobTitle: r.jobTitle || parsed?.jobTitle || (r.jobId === 'GENERAL' ? 'সাধারণ বিজ্ঞপ্তি' : r.jobId),
+        jobUrl: parsed?.jobUrl || '',
+        issueLabel: r.reason || parsed?.issueLabel || parsed?.issueType || 'ভুল তথ্য',
+        reporterName: r.reporterName || parsed?.reporterName || r.candidateEmail || 'অজ্ঞাত প্রার্থী',
+        reporterPhone: r.reporterPhone || parsed?.reporterPhone || '',
+        details: parsed?.description || parsed?.details || r.details || '',
+        adminNotes: r.resolutionNote || '',
+      };
+    });
     const counts = {
       total: reports.length,
       pending: reports.filter((r) => r.status === 'pending').length,
