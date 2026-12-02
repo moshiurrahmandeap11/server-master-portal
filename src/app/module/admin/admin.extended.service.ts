@@ -122,6 +122,9 @@ export const adminExtendedService = {
         apiCalls24h: appCalls24h + searchCalls24h,
         mediaCount: mediaAgg._count.id,
         storageMb: Number(((mediaAgg._sum.fileSize || 0) / (1024 * 1024)).toFixed(2)),
+        totalCandidates,
+        smsMessagesSent: smsCount,
+        emailsSent: emailCount,
       },
     };
   },
