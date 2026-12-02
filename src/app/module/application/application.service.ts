@@ -4,6 +4,7 @@ import { prisma } from '../../lib/prisma';
 import AppError from '../../errorHelpers/AppError';
 import { ICreateApplicationPayload } from './application.interface';
 import { ApplicationStatus, DiscountType, TransactionType, TransactionStatus, JobStatus } from '../../../generated/prisma';
+import { sendEmailSafely } from '../../utils/mailer';
 
 export const applicationService = {
   createApplication: async (candidateId: string, payload: ICreateApplicationPayload) => {
@@ -44,9 +45,12 @@ export const applicationService = {
     const isWalletPayment = (payload.paymentMethod || '').toLowerCase() === 'wallet';
     const useWalletSplit = Boolean(payload.useWalletSplit);
 
-    // Strictly derive fees server-side from JobCircular DB record
+    // Strictly derive fees server-side from JobCircular DB record (supporting position/job custom serviceCharge)
     const govtFee = Math.max(0, Number(selectedPos?.govtFee ?? job.officialFee ?? 0));
-    const originalServiceFee = Math.max(0, Number(job.serviceFee ?? 50));
+    const originalServiceFee = Math.max(
+      0,
+      Number(selectedPos?.serviceCharge ?? selectedPos?.serviceFee ?? (job as any).serviceCharge ?? job.serviceFee ?? 50),
+    );
 
     const trackingNumber = `CS-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
     const applicationId = `APP-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
@@ -226,6 +230,20 @@ export const applicationService = {
       return { application, totalAmount };
     });
 
+    // Fire-and-forget email receipt if candidate has an email
+    prisma.candidate
+      .findUnique({ where: { id: candidateId }, select: { email: true, name: true } })
+      .then((cand) => {
+        if (cand?.email) {
+          sendEmailSafely({
+            to: cand.email,
+            subject: `আবেদন ও পেমেন্ট রসিদ — ${job.organization} (${trackingNumber})`,
+            html: `<p>প্রিয় ${cand.name || 'প্রার্থী'},</p><p><strong>${job.organization}</strong>-এর <strong>${postName}</strong> পদে আপনার আবেদন সফলভাবে গৃহীত হয়েছে।</p><p>ট্র্যাকিং নম্বর: <strong>${trackingNumber}</strong><br/>মোট পরিশোধিত: <strong>৳${result.totalAmount}</strong></p>`,
+          }).catch(() => {});
+        }
+      })
+      .catch(() => {});
+
     return {
       ...result.application,
       totalAmount: result.totalAmount,
@@ -235,22 +253,41 @@ export const applicationService = {
     };
   },
 
-  getMyApplications: async (candidateId: string) => {
-    const apps = await prisma.applicationRequest.findMany({
-      where: { candidateId },
-      include: {
-        job: {
-          select: {
-            title: true,
-            titleBn: true,
-            organization: true,
-            deadline: true,
-            officialPdfUrl: true,
+  getMyApplications: async (candidateId: string, query?: { page?: number; limit?: number }) => {
+    const page = Math.max(1, Number(query?.page) || 1);
+    const limit = Math.max(1, Math.min(100, Number(query?.limit) || 50));
+    const skip = (page - 1) * limit;
+
+    const [apps, total, allForSummary] = await Promise.all([
+      prisma.applicationRequest.findMany({
+        where: { candidateId },
+        skip,
+        take: limit,
+        include: {
+          candidate: {
+            select: {
+              name: true,
+              nameBn: true,
+            },
+          },
+          job: {
+            select: {
+              title: true,
+              titleBn: true,
+              organization: true,
+              deadline: true,
+              officialPdfUrl: true,
+            },
           },
         },
-      },
-      orderBy: { submittedAt: 'desc' },
-    });
+        orderBy: { submittedAt: 'desc' },
+      }),
+      prisma.applicationRequest.count({ where: { candidateId } }),
+      prisma.applicationRequest.findMany({
+        where: { candidateId },
+        select: { status: true, totalPaid: true, govtFee: true, serviceFee: true },
+      }),
+    ]);
 
     const normalizeAppStatus = (raw: string): string => {
       const s = String(raw || '').toUpperCase();
@@ -260,16 +297,36 @@ export const applicationService = {
       return 'pending_payment';
     };
 
-    return apps.map((a: any) => ({
+    const totalSpent = allForSummary.reduce((sum, a) => {
+      const st = String(a.status || '').toUpperCase();
+      if (st === 'REJECTED' || st === 'CANCELLED') return sum;
+      return sum + Number(a.totalPaid ?? (Number(a.govtFee || 0) + Number(a.serviceFee || 0)));
+    }, 0);
+
+    const mapped = apps.map((a: any) => ({
       ...a,
       status: normalizeAppStatus(a.status),
       rawStatus: a.status,
+      postName: a.positionName || a.job?.title || 'নির্ধারিত পদ',
+      candidateName: a.candidate?.nameBn || a.candidate?.name || '',
       jobTitle: a.job?.title || a.job?.titleBn || a.positionName || 'চাকরির বিজ্ঞপ্তি',
       organization: a.job?.organization || '',
       date: a.submittedAt ? new Date(a.submittedAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
       totalAmount: Number(a.totalPaid ?? (Number(a.govtFee || 0) + Number(a.serviceFee || 0))),
       trxId: a.transactionId || '',
     }));
+
+    return {
+      applications: mapped,
+      totalApplications: total,
+      totalSpent,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
   },
 
   getApplicationDetails: async (candidateId: string, applicationId: string) => {

@@ -76,15 +76,15 @@ export const documentController = {
       console.warn('[documentController] Sharp image processing skipped:', imgErr?.message);
     }
 
-    // Optional Cloudflare R2 mirror if configured; otherwise local protected route
-    const r2Url = await uploadFileToR2IfConfigured(
+    // Optional Cloudflare R2 private backup if configured; always expose via authenticated route
+    await uploadFileToR2IfConfigured(
       finalFilePath,
       `candidate-documents/${finalFileName}`,
       finalMimeType,
     );
 
-    // Relative URL accessible through authenticated upload route (or R2 URL)
-    const relativeUrl = r2Url || `/api/uploads/candidate-documents/${finalFileName}`;
+    // Protected relative URL served only to owning candidate or admin (with R2 signed fallback)
+    const relativeUrl = `/api/uploads/candidate-documents/${finalFileName}`;
 
     // 1. Update Candidate profile field if it's an official standard document
     const candidateField = fieldMap[docType];
@@ -256,6 +256,34 @@ export const documentController = {
     return res.status(200).json({
       success: true,
       message: 'ডকুমেন্ট সফলভাবে মুছে ফেলা হয়েছে।',
+    });
+  }),
+
+  updateDocument: catchAsync(async (req: Request, res: Response) => {
+    const candidateId = req.user?.candidateId;
+    const docId = req.params.id || req.body?.id;
+    if (!candidateId || !docId) {
+      return res.status(400).json({ success: false, error: 'প্রার্থী বা ডকুমেন্ট আইডি পাওয়া যায়নি।' });
+    }
+    const existing = await prisma.candidateDocument.findFirst({
+      where: { id: docId, candidateId },
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, error: 'ডকুমেন্ট খুঁজে পাওয়া যায়নি।' });
+    }
+    const updated = await prisma.candidateDocument.update({
+      where: { id: existing.id },
+      data: {
+        ...(req.body?.title || req.body?.docTitle ? { title: String(req.body.title || req.body.docTitle).trim() } : {}),
+        ...(req.body?.category ? { category: String(req.body.category).trim() } : {}),
+        ...(req.body?.slotType || req.body?.docType ? { slotType: String(req.body.slotType || req.body.docType).trim() } : {}),
+      },
+    });
+    return res.status(200).json({
+      success: true,
+      message: 'ডকুমেন্ট আপডেট হয়েছে।',
+      document: updated,
+      data: updated,
     });
   }),
 };

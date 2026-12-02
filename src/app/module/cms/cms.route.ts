@@ -3,6 +3,7 @@ import { cmsController } from './cms.controller';
 
 const router = Router();
 
+router.get('/', cmsController.getPlatformSettings);
 router.get('/settings', cmsController.getPlatformSettings);
 router.get('/access-policy', cmsController.getAccessPolicy);
 router.get('/public-stats', cmsController.getPublicStats);

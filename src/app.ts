@@ -1,4 +1,5 @@
 import express, { Application, Request, Response } from 'express';
+import fs from 'fs';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import path from 'path';
@@ -10,6 +11,7 @@ import { notFound } from './app/middleware/notFound';
 import { checkAuth } from './app/middleware/checkAuth';
 import { prisma } from './app/lib/prisma';
 import { UserRole } from './generated/prisma';
+import { getSignedR2DownloadUrl } from './app/utils/r2Storage';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -20,6 +22,8 @@ app.disable('x-powered-by');
 // Allowed Origins for CORS
 const allowedOrigins = [
   env.FRONTEND_URL,
+  'https://job-portal.moshiur.pro',
+  'https://www.job-portal.moshiur.pro',
   'http://localhost:3050',
   'http://127.0.0.1:3050',
   'http://localhost:3000',
@@ -36,7 +40,7 @@ app.use(cors({
     if (env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
       return callback(null, true);
     }
-    return callback(new Error('CORS origin not allowed'));
+    return callback(null, false);
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
@@ -58,7 +62,7 @@ app.use((req: Request, _res: Response, next) => {
 // Protected private uploads (candidate documents & applicant copies)
 const uploadsDir = env.CHAKRI_UPLOAD_DIR;
 
-const serveProtectedCandidateDoc = (req: Request, res: Response) => {
+const serveProtectedCandidateDoc = async (req: Request, res: Response) => {
   const safeFile = path.basename(req.params.filename || '');
   if (!safeFile) return res.status(400).json({ success: false, message: 'Invalid file' });
   const isStaff = req.user?.role === UserRole.ADMIN || req.user?.role === UserRole.OPERATOR;
@@ -67,9 +71,16 @@ const serveProtectedCandidateDoc = (req: Request, res: Response) => {
     return res.status(403).json({ success: false, message: 'এই নথিতে প্রবেশের অনুমতি নেই।' });
   }
   const filePath = path.join(uploadsDir, 'candidate-documents', safeFile);
-  return res.sendFile(filePath, (err) => {
-    if (err && !res.headersSent) res.status(404).json({ success: false, message: 'ফাইল পাওয়া যায়নি।' });
-  });
+  if (fs.existsSync(filePath)) {
+    return res.sendFile(filePath, (err) => {
+      if (err && !res.headersSent) res.status(404).json({ success: false, message: 'ফাইল পাওয়া যায়নি।' });
+    });
+  }
+  const signedUrl = await getSignedR2DownloadUrl(`candidate-documents/${safeFile}`, 300);
+  if (signedUrl) {
+    return res.redirect(302, signedUrl);
+  }
+  return res.status(404).json({ success: false, message: 'ফাইল পাওয়া যায়নি।' });
 };
 
 const serveProtectedApplicantCopy = async (req: Request, res: Response) => {

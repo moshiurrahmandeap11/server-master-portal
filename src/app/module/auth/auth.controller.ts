@@ -3,6 +3,7 @@ import status from 'http-status';
 import { catchAsync } from '../../shared/catchAsync';
 import { authService } from './auth.service';
 import { CookieUtils } from '../../utils/cookie';
+import { blacklistToken } from '../../utils/tokenBlacklist';
 
 export const authController = {
   signUp: catchAsync(async (req: Request, res: Response) => {
@@ -109,11 +110,16 @@ export const authController = {
   }),
 
   logout: catchAsync(async (req: Request, res: Response) => {
-    const token =
+    const refreshToken =
       CookieUtils.getCookie(req, 'refreshToken') ||
       CookieUtils.getCookie(req, 'cs_refresh_token') ||
       req.body?.refreshToken;
-    await authService.logout(token);
+    const accessToken =
+      CookieUtils.getCookie(req, 'accessToken') ||
+      CookieUtils.getCookie(req, 'cs_access_token') ||
+      req.headers.authorization?.split(' ')[1];
+    blacklistToken(accessToken);
+    await authService.logout(refreshToken);
     CookieUtils.clearAuthCookies(res);
 
     res.status(status.OK).json({

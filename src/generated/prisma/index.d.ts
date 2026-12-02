@@ -52149,6 +52149,7 @@ export namespace Prisma {
     status: $Enums.JobStatus | null
     isFeatured: boolean | null
     viewsCount: number | null
+    deletedAt: Date | null
     createdAt: Date | null
     updatedAt: Date | null
   }
@@ -52171,6 +52172,7 @@ export namespace Prisma {
     status: $Enums.JobStatus | null
     isFeatured: boolean | null
     viewsCount: number | null
+    deletedAt: Date | null
     createdAt: Date | null
     updatedAt: Date | null
   }
@@ -52196,6 +52198,7 @@ export namespace Prisma {
     status: number
     isFeatured: number
     viewsCount: number
+    deletedAt: number
     createdAt: number
     updatedAt: number
     _all: number
@@ -52234,6 +52237,7 @@ export namespace Prisma {
     status?: true
     isFeatured?: true
     viewsCount?: true
+    deletedAt?: true
     createdAt?: true
     updatedAt?: true
   }
@@ -52256,6 +52260,7 @@ export namespace Prisma {
     status?: true
     isFeatured?: true
     viewsCount?: true
+    deletedAt?: true
     createdAt?: true
     updatedAt?: true
   }
@@ -52281,6 +52286,7 @@ export namespace Prisma {
     status?: true
     isFeatured?: true
     viewsCount?: true
+    deletedAt?: true
     createdAt?: true
     updatedAt?: true
     _all?: true
@@ -52393,6 +52399,7 @@ export namespace Prisma {
     status: $Enums.JobStatus
     isFeatured: boolean
     viewsCount: number
+    deletedAt: Date | null
     createdAt: Date
     updatedAt: Date
     _count: JobCircularCountAggregateOutputType | null
@@ -52437,6 +52444,7 @@ export namespace Prisma {
     status?: boolean
     isFeatured?: boolean
     viewsCount?: boolean
+    deletedAt?: boolean
     createdAt?: boolean
     updatedAt?: boolean
     category?: boolean | JobCircular$categoryArgs<ExtArgs>
@@ -52470,6 +52478,7 @@ export namespace Prisma {
     status?: boolean
     isFeatured?: boolean
     viewsCount?: boolean
+    deletedAt?: boolean
     createdAt?: boolean
     updatedAt?: boolean
     category?: boolean | JobCircular$categoryArgs<ExtArgs>
@@ -52496,6 +52505,7 @@ export namespace Prisma {
     status?: boolean
     isFeatured?: boolean
     viewsCount?: boolean
+    deletedAt?: boolean
     createdAt?: boolean
     updatedAt?: boolean
     category?: boolean | JobCircular$categoryArgs<ExtArgs>
@@ -52522,11 +52532,12 @@ export namespace Prisma {
     status?: boolean
     isFeatured?: boolean
     viewsCount?: boolean
+    deletedAt?: boolean
     createdAt?: boolean
     updatedAt?: boolean
   }
 
-  export type JobCircularOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "slug" | "title" | "titleBn" | "organization" | "organizationSlug" | "categoryId" | "deadline" | "totalPositions" | "officialFee" | "serviceFee" | "sourceUrl" | "officialPdfUrl" | "bannerUrl" | "positions" | "eligibility" | "instructions" | "status" | "isFeatured" | "viewsCount" | "createdAt" | "updatedAt", ExtArgs["result"]["jobCircular"]>
+  export type JobCircularOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "slug" | "title" | "titleBn" | "organization" | "organizationSlug" | "categoryId" | "deadline" | "totalPositions" | "officialFee" | "serviceFee" | "sourceUrl" | "officialPdfUrl" | "bannerUrl" | "positions" | "eligibility" | "instructions" | "status" | "isFeatured" | "viewsCount" | "deletedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["jobCircular"]>
   export type JobCircularInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     category?: boolean | JobCircular$categoryArgs<ExtArgs>
     applications?: boolean | JobCircular$applicationsArgs<ExtArgs>
@@ -52576,6 +52587,7 @@ export namespace Prisma {
       status: $Enums.JobStatus
       isFeatured: boolean
       viewsCount: number
+      deletedAt: Date | null
       createdAt: Date
       updatedAt: Date
     }, ExtArgs["result"]["jobCircular"]>
@@ -53028,6 +53040,7 @@ export namespace Prisma {
     readonly status: FieldRef<"JobCircular", 'JobStatus'>
     readonly isFeatured: FieldRef<"JobCircular", 'Boolean'>
     readonly viewsCount: FieldRef<"JobCircular", 'Int'>
+    readonly deletedAt: FieldRef<"JobCircular", 'DateTime'>
     readonly createdAt: FieldRef<"JobCircular", 'DateTime'>
     readonly updatedAt: FieldRef<"JobCircular", 'DateTime'>
   }
@@ -64457,6 +64470,7 @@ export namespace Prisma {
     status: 'status',
     isFeatured: 'isFeatured',
     viewsCount: 'viewsCount',
+    deletedAt: 'deletedAt',
     createdAt: 'createdAt',
     updatedAt: 'updatedAt'
   };
@@ -68461,6 +68475,7 @@ export namespace Prisma {
     status?: EnumJobStatusFilter<"JobCircular"> | $Enums.JobStatus
     isFeatured?: BoolFilter<"JobCircular"> | boolean
     viewsCount?: IntFilter<"JobCircular"> | number
+    deletedAt?: DateTimeNullableFilter<"JobCircular"> | Date | string | null
     createdAt?: DateTimeFilter<"JobCircular"> | Date | string
     updatedAt?: DateTimeFilter<"JobCircular"> | Date | string
     category?: XOR<CategoryNullableScalarRelationFilter, CategoryWhereInput> | null
@@ -68493,6 +68508,7 @@ export namespace Prisma {
     status?: SortOrder
     isFeatured?: SortOrder
     viewsCount?: SortOrder
+    deletedAt?: SortOrderInput | SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
     category?: CategoryOrderByWithRelationInput
@@ -68528,6 +68544,7 @@ export namespace Prisma {
     status?: EnumJobStatusFilter<"JobCircular"> | $Enums.JobStatus
     isFeatured?: BoolFilter<"JobCircular"> | boolean
     viewsCount?: IntFilter<"JobCircular"> | number
+    deletedAt?: DateTimeNullableFilter<"JobCircular"> | Date | string | null
     createdAt?: DateTimeFilter<"JobCircular"> | Date | string
     updatedAt?: DateTimeFilter<"JobCircular"> | Date | string
     category?: XOR<CategoryNullableScalarRelationFilter, CategoryWhereInput> | null
@@ -68560,6 +68577,7 @@ export namespace Prisma {
     status?: SortOrder
     isFeatured?: SortOrder
     viewsCount?: SortOrder
+    deletedAt?: SortOrderInput | SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
     _count?: JobCircularCountOrderByAggregateInput
@@ -68593,6 +68611,7 @@ export namespace Prisma {
     status?: EnumJobStatusWithAggregatesFilter<"JobCircular"> | $Enums.JobStatus
     isFeatured?: BoolWithAggregatesFilter<"JobCircular"> | boolean
     viewsCount?: IntWithAggregatesFilter<"JobCircular"> | number
+    deletedAt?: DateTimeNullableWithAggregatesFilter<"JobCircular"> | Date | string | null
     createdAt?: DateTimeWithAggregatesFilter<"JobCircular"> | Date | string
     updatedAt?: DateTimeWithAggregatesFilter<"JobCircular"> | Date | string
   }
@@ -73428,6 +73447,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     category?: CategoryCreateNestedOneWithoutJobsInput
@@ -73460,6 +73480,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     applications?: ApplicationRequestUncheckedCreateNestedManyWithoutJobInput
@@ -73490,6 +73511,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     category?: CategoryUpdateOneWithoutJobsNestedInput
@@ -73522,6 +73544,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     applications?: ApplicationRequestUncheckedUpdateManyWithoutJobNestedInput
@@ -73553,6 +73576,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -73577,6 +73601,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -73602,6 +73627,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -76975,6 +77001,7 @@ export namespace Prisma {
     status?: SortOrder
     isFeatured?: SortOrder
     viewsCount?: SortOrder
+    deletedAt?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
   }
@@ -77004,6 +77031,7 @@ export namespace Prisma {
     status?: SortOrder
     isFeatured?: SortOrder
     viewsCount?: SortOrder
+    deletedAt?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
   }
@@ -77026,6 +77054,7 @@ export namespace Prisma {
     status?: SortOrder
     isFeatured?: SortOrder
     viewsCount?: SortOrder
+    deletedAt?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
   }
@@ -79724,6 +79753,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     category?: CategoryCreateNestedOneWithoutJobsInput
@@ -79755,6 +79785,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     applications?: ApplicationRequestUncheckedCreateNestedManyWithoutJobInput
@@ -79943,6 +79974,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     category?: CategoryUpdateOneWithoutJobsNestedInput
@@ -79974,6 +80006,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     applications?: ApplicationRequestUncheckedUpdateManyWithoutJobNestedInput
@@ -80140,6 +80173,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     category?: CategoryCreateNestedOneWithoutJobsInput
@@ -80171,6 +80205,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     savedBy?: SavedJobUncheckedCreateNestedManyWithoutJobInput
@@ -80359,6 +80394,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     category?: CategoryUpdateOneWithoutJobsNestedInput
@@ -80390,6 +80426,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     savedBy?: SavedJobUncheckedUpdateManyWithoutJobNestedInput
@@ -82059,6 +82096,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     category?: CategoryCreateNestedOneWithoutJobsInput
@@ -82090,6 +82128,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     applications?: ApplicationRequestUncheckedCreateNestedManyWithoutJobInput
@@ -82278,6 +82317,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     category?: CategoryUpdateOneWithoutJobsNestedInput
@@ -82309,6 +82349,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     applications?: ApplicationRequestUncheckedUpdateManyWithoutJobNestedInput
@@ -82338,6 +82379,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     category?: CategoryCreateNestedOneWithoutJobsInput
@@ -82369,6 +82411,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     applications?: ApplicationRequestUncheckedCreateNestedManyWithoutJobInput
@@ -82414,6 +82457,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     category?: CategoryUpdateOneWithoutJobsNestedInput
@@ -82445,6 +82489,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     applications?: ApplicationRequestUncheckedUpdateManyWithoutJobNestedInput
@@ -82474,6 +82519,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     category?: CategoryCreateNestedOneWithoutJobsInput
@@ -82505,6 +82551,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     applications?: ApplicationRequestUncheckedCreateNestedManyWithoutJobInput
@@ -82550,6 +82597,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     category?: CategoryUpdateOneWithoutJobsNestedInput
@@ -82581,6 +82629,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     applications?: ApplicationRequestUncheckedUpdateManyWithoutJobNestedInput
@@ -82610,6 +82659,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     category?: CategoryCreateNestedOneWithoutJobsInput
@@ -82641,6 +82691,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     applications?: ApplicationRequestUncheckedCreateNestedManyWithoutJobInput
@@ -82686,6 +82737,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     category?: CategoryUpdateOneWithoutJobsNestedInput
@@ -82717,6 +82769,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     applications?: ApplicationRequestUncheckedUpdateManyWithoutJobNestedInput
@@ -83345,6 +83398,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     applications?: ApplicationRequestCreateNestedManyWithoutJobInput
@@ -83375,6 +83429,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
     applications?: ApplicationRequestUncheckedCreateNestedManyWithoutJobInput
@@ -83435,6 +83490,7 @@ export namespace Prisma {
     status?: EnumJobStatusFilter<"JobCircular"> | $Enums.JobStatus
     isFeatured?: BoolFilter<"JobCircular"> | boolean
     viewsCount?: IntFilter<"JobCircular"> | number
+    deletedAt?: DateTimeNullableFilter<"JobCircular"> | Date | string | null
     createdAt?: DateTimeFilter<"JobCircular"> | Date | string
     updatedAt?: DateTimeFilter<"JobCircular"> | Date | string
   }
@@ -85417,6 +85473,7 @@ export namespace Prisma {
     status?: $Enums.JobStatus
     isFeatured?: boolean
     viewsCount?: number
+    deletedAt?: Date | string | null
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -85441,6 +85498,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     applications?: ApplicationRequestUpdateManyWithoutJobNestedInput
@@ -85471,6 +85529,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
     applications?: ApplicationRequestUncheckedUpdateManyWithoutJobNestedInput
@@ -85501,6 +85560,7 @@ export namespace Prisma {
     status?: EnumJobStatusFieldUpdateOperationsInput | $Enums.JobStatus
     isFeatured?: BoolFieldUpdateOperationsInput | boolean
     viewsCount?: IntFieldUpdateOperationsInput | number
+    deletedAt?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }

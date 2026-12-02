@@ -10,6 +10,8 @@ router.use(checkAuth());
 router.get('/', documentController.getDocuments);
 router.post('/', documentUpload.single('file'), documentController.uploadDocument);
 router.post('/upload-document', documentUpload.single('file'), documentController.uploadDocument);
+router.put('/:id', documentController.updateDocument);
+router.patch('/:id', documentController.updateDocument);
 router.delete('/', documentController.deleteDocument);
 router.delete('/:id', documentController.deleteDocument);
 

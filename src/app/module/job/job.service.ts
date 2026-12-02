@@ -53,6 +53,7 @@ export const jobService = {
 
     const where: Prisma.JobCircularWhereInput = {
       status: JobStatus.PUBLISHED,
+      deletedAt: null,
     };
 
     const searchTerm = (filters.searchTerm || (filters as any).search || (filters as any).q || '').trim();
@@ -67,8 +68,14 @@ export const jobService = {
     }
 
     if (filters.category) {
+      const rawCat = String(filters.category).trim();
+      const cleanCat = rawCat.replace(/^cat-/i, '');
       where.category = {
-        slug: filters.category,
+        OR: [
+          { slug: rawCat },
+          { slug: cleanCat },
+          { id: rawCat },
+        ],
       };
     }
 
@@ -118,6 +125,7 @@ export const jobService = {
 
     const where: Prisma.JobCircularWhereInput = {
       status: JobStatus.PUBLISHED,
+      deletedAt: null,
     };
 
     if (searchTerm) {

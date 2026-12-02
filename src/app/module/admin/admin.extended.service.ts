@@ -430,7 +430,13 @@ export const adminExtendedService = {
     remarks?: string;
   }) => {
     const itemType = payload.itemType || 'document';
-    const vStatus = payload.status === 'approved' || payload.status === 'verified' ? 'verified' : payload.status === 'rejected' ? 'rejected' : 'pending';
+    const normStatus = String(payload.status || '').toLowerCase();
+    const vStatus =
+      normStatus === 'approved' || normStatus === 'verified'
+        ? 'verified'
+        : normStatus === 'rejected'
+        ? 'rejected'
+        : 'pending';
     const isVerified = vStatus === 'verified';
 
     if (itemType === 'education') {

@@ -18,14 +18,20 @@ export const applicationController = {
   }),
 
   getMyApplications: catchAsync(async (req: Request, res: Response) => {
-    const result = await applicationService.getMyApplications(req.user!.candidateId);
+    const result = await applicationService.getMyApplications(req.user!.candidateId, {
+      page: req.query.page ? Number(req.query.page) : undefined,
+      limit: req.query.limit ? Number(req.query.limit) : undefined,
+    });
 
     return res.status(200).json({
       httpStatusCode: status.OK,
       success: true,
       message: 'আপনার আবেদনের তালিকা।',
-      applications: result,
-      data: result,
+      applications: result.applications,
+      totalApplications: result.totalApplications,
+      totalSpent: result.totalSpent,
+      meta: result.meta,
+      data: result.applications,
     });
   }),
 

@@ -7,6 +7,49 @@ import { geminiUtils } from '../../utils/gemini';
 import { scraperEngine } from '../../utils/scraper';
 import { formatJobItem } from '../job/job.service';
 import { cmsService } from '../cms/cms.service';
+import { sendEmailSafely } from '../../utils/mailer';
+
+async function dispatchJobPublishAlerts(job: any) {
+  try {
+    const subscribers = await prisma.candidate.findMany({
+      where: {
+        status: 'ACTIVE',
+        role: { not: 'ADMIN' },
+      },
+      select: { id: true, name: true, email: true, careerPreferences: true },
+      take: 200,
+    });
+
+    const jobTitle = job.titleBn || job.title || 'নতুন চাকরির বিজ্ঞপ্তি';
+    for (const cand of subscribers) {
+      const prefs = (cand.careerPreferences as any) || {};
+      if (prefs.alertsEnabled === false && !prefs.categories?.length) continue;
+
+      await prisma.notificationItem
+        .create({
+          data: {
+            id: `NOTIF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+            candidateId: cand.id,
+            title: 'নতুন চাকরির বিজ্ঞপ্তি প্রকাশিত হয়েছে',
+            message: `${job.organization}: ${jobTitle}`,
+            type: 'info',
+            actionUrl: `/jobs/${job.slug || job.id}`,
+          },
+        })
+        .catch(() => {});
+
+      if (cand.email && prefs.emailAlerts !== false) {
+        sendEmailSafely({
+          to: cand.email,
+          subject: `নতুন নিয়োগ বিজ্ঞপ্তি: ${job.organization} — ${jobTitle}`,
+          html: `<p>প্রিয় ${cand.name || 'প্রার্থী'},</p><p><strong>${job.organization}</strong>-এর নতুন নিয়োগ বিজ্ঞপ্তি প্রকাশিত হয়েছে:</p><p><strong>${jobTitle}</strong></p><p><a href="https://job-portal.moshiur.pro/jobs/${job.slug || job.id}">বিস্তারিত দেখুন ও আবেদন করুন</a></p>`,
+        }).catch(() => {});
+      }
+    }
+  } catch (err: any) {
+    console.warn('[dispatchJobPublishAlerts] skipped:', err?.message);
+  }
+}
 
 export const recordAdminAudit = async (
   action: string,
@@ -331,6 +374,25 @@ export const adminService = {
       teletalkUserId: resolvedTeletalkId,
     });
 
+    if (prismaStatus === ApplicationStatus.REJECTED && application.status !== ApplicationStatus.REJECTED) {
+      prisma.candidate
+        .findUnique({ where: { id: application.candidateId }, select: { email: true, name: true } })
+        .then((cand) => {
+          if (cand?.email) {
+            const refundAmt =
+              (application.paymentMethod || '').toLowerCase() === 'wallet'
+                ? Number(application.totalPaid || 0)
+                : Number(application.splitWalletAmount || 0);
+            sendEmailSafely({
+              to: cand.email,
+              subject: `আবেদন বাতিল ও রিফান্ড রসিদ (${application.trackingNumber})`,
+              html: `<p>প্রিয় ${cand.name || 'প্রার্থী'},</p><p>আপনার আবেদন (ট্র্যাকিং: <strong>${application.trackingNumber}</strong>) বাতিল করা হয়েছে।${refundAmt > 0 ? ` পরিশোধিত <strong>৳${refundAmt}</strong> আপনার ওয়ালেটে ফেরত দেওয়া হয়েছে।` : ''}</p>`,
+            }).catch(() => {});
+          }
+        })
+        .catch(() => {});
+    }
+
     return updated;
   },
 
@@ -377,7 +439,7 @@ export const adminService = {
     }
 
     const officialFee = String(data.officialFee ?? data.govtFee ?? '200');
-    const serviceFee = String(data.serviceFee ?? '50');
+    const serviceFee = String(data.serviceCharge ?? data.serviceFee ?? '50');
     const totalPositions = Number(data.totalPositions ?? data.totalPosts ?? 1);
     const sourceUrl = data.sourceUrl ?? data.officialLink ?? null;
     const officialPdfUrl = data.officialPdfUrl ?? data.circularPdfUrl ?? null;
@@ -430,6 +492,10 @@ export const adminService = {
       },
     });
 
+    if (job.status === JobStatus.PUBLISHED) {
+      dispatchJobPublishAlerts(job).catch(() => {});
+    }
+
     return job;
   },
 
@@ -460,8 +526,29 @@ export const adminService = {
     } else if (updatePayload.officialFee !== undefined) {
       updatePayload.officialFee = Number(updatePayload.officialFee) || 0;
     }
-    if (updatePayload.serviceFee !== undefined) {
+    if (data.serviceCharge !== undefined && data.serviceFee === undefined) {
+      updatePayload.serviceFee = Number(data.serviceCharge) || 0;
+    } else if (updatePayload.serviceFee !== undefined) {
       updatePayload.serviceFee = Number(updatePayload.serviceFee) || 0;
+    }
+    // Sync grade & govtFee into eligibility and positions[0] when flat fields are edited
+    if (data.grade !== undefined || updatePayload.officialFee !== undefined) {
+      const currentElig = (existing.eligibility as any) || {};
+      const nextElig = { ...(updatePayload.eligibility || currentElig) };
+      if (data.grade !== undefined) nextElig.grade = data.grade;
+      updatePayload.eligibility = nextElig;
+
+      if (!Array.isArray(data.positions)) {
+        const currentPos = Array.isArray(existing.positions) ? ([...(existing.positions as any[])]) : [];
+        if (currentPos.length > 0) {
+          currentPos[0] = {
+            ...currentPos[0],
+            ...(data.grade !== undefined ? { grade: data.grade } : {}),
+            ...(updatePayload.officialFee !== undefined ? { govtFee: Number(updatePayload.officialFee) } : {}),
+          };
+          updatePayload.positions = currentPos;
+        }
+      }
     }
     if (data.totalPosts !== undefined && data.totalPositions === undefined) {
       updatePayload.totalPositions = Number(data.totalPosts);
@@ -494,16 +581,21 @@ export const adminService = {
       throw new AppError(status.NOT_FOUND, 'চাকরির সার্কুলার পাওয়া যায়নি।');
     }
 
-    await prisma.jobCircular.delete({ where: { id } });
-    return { success: true, message: 'চাকরি সফলভাবে মুছে ফেলা হয়েছে।' };
+    await prisma.jobCircular.update({
+      where: { id },
+      data: { deletedAt: new Date(), status: JobStatus.ARCHIVED },
+    });
+    await recordAdminAudit('SOFT_DELETE_JOB', 'JobCircular', id);
+    return { success: true, message: 'চাকরি সফলভাবে আর্কাইভ ও মুছে ফেলা হয়েছে।' };
   },
 
   bulkDeleteJobs: async (jobIds: string[]) => {
     if (!Array.isArray(jobIds) || jobIds.length === 0) {
       throw new AppError(status.BAD_REQUEST, 'মুছে ফেলার মতো কোনো সার্কুলার আইডি পাওয়া যায়নি।');
     }
-    const result = await prisma.jobCircular.deleteMany({
+    const result = await prisma.jobCircular.updateMany({
       where: { id: { in: jobIds } },
+      data: { deletedAt: new Date(), status: JobStatus.ARCHIVED },
     });
     return { success: true, count: result.count, message: `${result.count}টি সার্কুলার সফলভাবে মুছে ফেলা হয়েছে।` };
   },
@@ -528,10 +620,15 @@ export const adminService = {
 
   // Categories CRUD
   getAllCategories: async () => {
-    return await prisma.category.findMany({
+    const rows = await prisma.category.findMany({
       orderBy: { orderIndex: 'asc' },
       include: { _count: { select: { jobs: true } } },
     });
+    return rows.map((c) => ({
+      ...c,
+      nameBn: c.titleBn || c.titleEn || c.slug,
+      nameEn: c.titleEn || c.titleBn || c.slug,
+    }));
   },
 
   createCategory: async (data: any) => {
@@ -1618,18 +1715,22 @@ export const adminService = {
 
       case 'delete_job': {
         const { jobId } = payload;
-        await prisma.jobCircular.delete({ where: { id: jobId } });
+        await prisma.jobCircular.update({
+          where: { id: jobId },
+          data: { deletedAt: new Date(), status: JobStatus.ARCHIVED },
+        });
         return {
           success: true,
-          message: 'সার্কুলার সফলভাবে মুছে ফেলা হয়েছে।',
+          message: 'সার্কুলার সফলভাবে আর্কাইভ ও মুছে ফেলা হয়েছে।',
         };
       }
 
       case 'bulk_delete': {
         const { jobIds } = payload;
         if (Array.isArray(jobIds) && jobIds.length > 0) {
-          await prisma.jobCircular.deleteMany({
+          await prisma.jobCircular.updateMany({
             where: { id: { in: jobIds } },
+            data: { deletedAt: new Date(), status: JobStatus.ARCHIVED },
           });
         }
         return {

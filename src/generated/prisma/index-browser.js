@@ -727,6 +727,7 @@ exports.Prisma.JobCircularScalarFieldEnum = {
   status: 'status',
   isFeatured: 'isFeatured',
   viewsCount: 'viewsCount',
+  deletedAt: 'deletedAt',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 };

@@ -562,6 +562,12 @@ export const candidateService = {
     const nowMs = Date.now();
     const scoredJobs = jobs
       .map((job) => {
+        // Filter out non-job result/routine/admit-card notices
+        const titleCheck = `${job.titleBn || ''} ${job.title || ''}`.toLowerCase();
+        if (/(নিয়োগ পরীক্ষার ফলাফল|পরীক্ষার ফলাফল|চূড়ান্ত ফলাফল|মৌখিক পরীক্ষার সময়সূচি|অ্যাডমিট কার্ড ডাউনলোড)/.test(titleCheck)) {
+          return null;
+        }
+
         // Skip expired jobs
         if (job.deadline && /^\d{4}-\d{2}-\d{2}/.test(String(job.deadline))) {
           const dl = Date.parse(`${String(job.deadline).slice(0, 10)}T23:59:59+06:00`);
@@ -569,8 +575,10 @@ export const candidateService = {
         }
 
         const jobEligibility = (job.eligibility as any) || {};
-        const minAge = Number(jobEligibility.minAge ?? (job as any).minAge ?? 18);
-        const baseMaxAge = Number(jobEligibility.maxAge ?? (job as any).maxAge ?? 30);
+        const parsedMinAge = Number(jobEligibility.minAge ?? (job as any).minAge ?? 18);
+        const minAge = Number.isFinite(parsedMinAge) && parsedMinAge >= 18 ? parsedMinAge : 18;
+        const parsedMaxAge = Number(jobEligibility.maxAge ?? (job as any).maxAge ?? 30);
+        const baseMaxAge = Number.isFinite(parsedMaxAge) && parsedMaxAge >= 18 ? parsedMaxAge : 30;
         const maxAllowed = hasQuotaAgeRelax ? Math.max(baseMaxAge, 32) : baseMaxAge;
         const ageRef = jobEligibility.ageCalculationDate || job.deadline;
         const candidateDob = (candidate as any).dob || (candidate as any).dateOfBirth;

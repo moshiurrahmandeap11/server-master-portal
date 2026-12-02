@@ -165,7 +165,14 @@ export const adminExtendedController = {
   }),
 
   verifyCertificate: catchAsync(async (req: Request, res: Response) => {
-    const updated = await adminExtendedService.verifyCertificateItem(req.body);
+    const id = req.params.id || req.body?.id;
+    const itemType = req.body?.itemType || req.body?.type || 'document';
+    const updated = await adminExtendedService.verifyCertificateItem({
+      ...req.body,
+      id,
+      itemType,
+      status: req.body?.status || 'verified',
+    });
     return res.status(200).json({ success: true, message: 'ভেরিফিকেশন সম্পন্ন হয়েছে।', item: updated, data: updated });
   }),
 

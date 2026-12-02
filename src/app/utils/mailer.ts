@@ -1,0 +1,72 @@
+import nodemailer, { type Transporter } from 'nodemailer';
+
+export interface EmailPayload {
+  to: string;
+  subject: string;
+  html: string;
+  text?: string;
+}
+
+let cachedTransporter: Transporter | null = null;
+
+function getTransporter(): Transporter | null {
+  if (cachedTransporter) return cachedTransporter;
+  const host = process.env.SMTP_HOST;
+  const user = process.env.SMTP_USER;
+  const pass = process.env.SMTP_PASS;
+  if (!host || !user || !pass) return null;
+
+  cachedTransporter = nodemailer.createTransport({
+    host,
+    port: Number(process.env.SMTP_PORT || 587),
+    secure: Number(process.env.SMTP_PORT || 587) === 465,
+    auth: { user, pass },
+  });
+  return cachedTransporter;
+}
+
+export async function sendEmailSafely(payload: EmailPayload): Promise<boolean> {
+  if (!payload.to || !payload.to.includes('@')) return false;
+
+  const resendKey = process.env.RESEND_API_KEY;
+  const fromAddr = process.env.EMAIL_FROM || 'চাকরি সেবা <noreply@moshiur.pro>';
+
+  if (resendKey) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromAddr,
+          to: [payload.to],
+          subject: payload.subject,
+          html: payload.html,
+          text: payload.text,
+        }),
+      });
+      if (res.ok) return true;
+    } catch (err: any) {
+      console.warn('[mailer] Resend failed:', err?.message);
+    }
+  }
+
+  const transporter = getTransporter();
+  if (!transporter) return false;
+
+  try {
+    await transporter.sendMail({
+      from: fromAddr,
+      to: payload.to,
+      subject: payload.subject,
+      html: payload.html,
+      text: payload.text,
+    });
+    return true;
+  } catch (err: any) {
+    console.warn('[mailer] SMTP failed:', err?.message);
+    return false;
+  }
+}

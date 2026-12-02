@@ -3,7 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import { prisma } from '../../lib/prisma';
 import { env } from '../../config/env';
-import { checkAuth } from '../../middleware/checkAuth';
+import { checkAuth, optionalAuth } from '../../middleware/checkAuth';
 import { catchAsync } from '../../shared/catchAsync';
 import { JobStatus, UserRole } from '../../../generated/prisma';
 
@@ -170,6 +170,147 @@ router.get(
 
     return res.download(targetPath, filename);
   })
+);
+
+// GET /api/admit-cards — Candidate's admit cards + public published admit cards
+router.get(
+  '/admit-cards',
+  optionalAuth,
+  catchAsync(async (req: Request, res: Response) => {
+    const publicCards = await prisma.admitCard.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
+    let myAdmitCards: any[] = [];
+    if (req.user?.candidateId) {
+      const apps = await prisma.applicationRequest.findMany({
+        where: { candidateId: req.user.candidateId },
+        include: {
+          job: { select: { title: true, titleBn: true, organization: true } },
+          candidate: { select: { name: true, nameBn: true } },
+        },
+        orderBy: { submittedAt: 'desc' },
+        take: 50,
+      });
+      myAdmitCards = apps.map((a) => ({
+        id: a.id,
+        trackingNumber: a.trackingNumber,
+        rollNumber: a.rollNumber || '',
+        positionName: a.positionName,
+        postName: a.positionName,
+        candidateName: a.candidate?.nameBn || a.candidate?.name || '',
+        jobTitle: a.job?.titleBn || a.job?.title || '',
+        organization: a.job?.organization || '',
+        admitCardUrl: a.admitCardUrl || a.applicantCopyPdfUrl || '',
+        status: a.status,
+      }));
+    }
+    return res.status(200).json({
+      success: true,
+      admitCards: myAdmitCards.length > 0 ? myAdmitCards : publicCards,
+      myAdmitCards,
+      publicAdmitCards: publicCards,
+      data: myAdmitCards.length > 0 ? myAdmitCards : publicCards,
+    });
+  }),
+);
+
+// GET /api/support — Candidate support tickets or public support channels
+router.get(
+  '/support',
+  optionalAuth,
+  catchAsync(async (req: Request, res: Response) => {
+    let tickets: any[] = [];
+    if (req.user?.candidateId) {
+      const cand = await prisma.candidate.findUnique({
+        where: { id: req.user.candidateId },
+        select: { phone: true, email: true },
+      });
+      if (cand?.phone || cand?.email) {
+        tickets = await prisma.contactMessage.findMany({
+          where: {
+            OR: [
+              ...(cand.phone ? [{ phone: cand.phone }] : []),
+              ...(cand.email ? [{ email: cand.email }] : []),
+            ],
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+        });
+      }
+    }
+    return res.status(200).json({
+      success: true,
+      tickets,
+      supportChannels: {
+        email: 'support@moshiur.pro',
+        trackUrl: '/contact?tab=track',
+      },
+      data: tickets,
+    });
+  }),
+);
+
+// GET /api/cv — Candidate CV profile payload
+router.get(
+  '/cv',
+  checkAuth(),
+  catchAsync(async (req: Request, res: Response) => {
+    const candidate = await prisma.candidate.findUnique({
+      where: { id: req.user!.candidateId },
+      include: {
+        educations: { orderBy: { passingYear: 'desc' } },
+        documents: { orderBy: { createdAt: 'desc' } },
+      },
+    });
+    if (!candidate) {
+      return res.status(404).json({ success: false, error: 'প্রার্থী পাওয়া যায়নি।' });
+    }
+    const { passwordHash: _, ...safeCandidate } = candidate as any;
+    return res.status(200).json({
+      success: true,
+      cv: safeCandidate,
+      data: safeCandidate,
+    });
+  }),
+);
+
+// GET /api/coupons/verify — Public/candidate coupon verification
+router.get(
+  '/coupons/verify',
+  optionalAuth,
+  catchAsync(async (req: Request, res: Response) => {
+    const code = String(req.query.code || '').trim().toUpperCase();
+    const amount = Number(req.query.amount || 50);
+    if (!code) {
+      return res.status(400).json({ success: false, valid: false, error: 'কুপন কোড প্রদান করুন।' });
+    }
+    const coupon = await prisma.coupon.findUnique({ where: { code } });
+    if (!coupon || coupon.status !== 'ACTIVE') {
+      return res.status(404).json({ success: false, valid: false, error: 'অবৈধ বা নিষ্ক্রিয় কুপন কোড।' });
+    }
+    if (coupon.expiresAt && coupon.expiresAt < new Date()) {
+      return res.status(400).json({ success: false, valid: false, error: 'কুপনটির মেয়াদ শেষ হয়ে গেছে।' });
+    }
+    if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) {
+      return res.status(400).json({ success: false, valid: false, error: 'কুপনটির ব্যবহারের সীমা শেষ।' });
+    }
+    const rawVal = Number(coupon.discountValue);
+    let discount =
+      coupon.discountType === 'PERCENTAGE' ? Math.round((amount * rawVal) / 100) : rawVal;
+    if (coupon.maxDiscount && Number(coupon.maxDiscount) > 0) {
+      discount = Math.min(discount, Number(coupon.maxDiscount));
+    }
+    discount = Math.max(0, Math.min(amount, discount));
+    return res.status(200).json({
+      success: true,
+      valid: true,
+      code: coupon.code,
+      discount,
+      finalAmount: Math.max(0, amount - discount),
+      coupon,
+    });
+  }),
 );
 
 export const utilityRoutes = router;

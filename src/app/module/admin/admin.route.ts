@@ -216,4 +216,85 @@ router.delete('/staff/:id', adminExtendedController.deleteStaffMember);
 // Dynamic Content, Exam, Review & Organization CRUD
 router.use('/', adminContentRouter);
 
+// Unified Admin Module Endpoints (prevent 404s on secondary admin tabs)
+router.get('/analytics', adminExtendedController.getAnalyticsOverview);
+router.get('/seo', adminExtendedController.getPublishingData);
+router.get('/publishing/analytics', adminExtendedController.getPublishingData);
+router.get('/health', adminExtendedController.getGovernanceOverview);
+router.get('/roles', adminExtendedController.getStaffMembers);
+router.get('/operators', adminExtendedController.getStaffMembers);
+router.get('/ai', adminExtendedController.getGovernanceOverview);
+router.get('/automation', adminExtendedController.getGovernanceOverview);
+router.get('/builder', adminController.getPages);
+router.get('/content-studio', adminController.getPages);
+router.get('/sections', adminController.getPages);
+router.get('/backups', async (_req, res) => {
+  const { prisma } = await import('../../lib/prisma');
+  const [jobs, candidates, applications, categories] = await Promise.all([
+    prisma.jobCircular.count(),
+    prisma.candidate.count({ where: { role: { not: 'ADMIN' } } }),
+    prisma.applicationRequest.count(),
+    prisma.category.count(),
+  ]);
+  return res.status(200).json({
+    success: true,
+    backupReady: true,
+    counts: { jobs, candidates, applications, categories },
+    lastCheckedAt: new Date().toISOString(),
+  });
+});
+router.get('/sms', async (_req, res) => {
+  const { prisma } = await import('../../lib/prisma');
+  const totalNotifications = await prisma.notificationItem.count();
+  return res.status(200).json({
+    success: true,
+    gatewayConfigured: Boolean(process.env.SMS_API_KEY),
+    totalNotifications,
+  });
+});
+router.get('/sms/status', async (_req, res) => {
+  return res.status(200).json({
+    success: true,
+    provider: process.env.SMS_PROVIDER || 'none',
+    configured: Boolean(process.env.SMS_API_KEY),
+    status: process.env.SMS_API_KEY ? 'active' : 'not_configured',
+  });
+});
+router.get('/email', async (_req, res) => {
+  return res.status(200).json({
+    success: true,
+    configured: Boolean(process.env.RESEND_API_KEY || (process.env.SMTP_HOST && process.env.SMTP_USER)),
+    provider: process.env.RESEND_API_KEY ? 'resend' : process.env.SMTP_HOST ? 'smtp' : 'none',
+  });
+});
+router.get('/redirects', async (_req, res) => {
+  const { prisma } = await import('../../lib/prisma');
+  const settings = await prisma.platformSettings.findUnique({ where: { id: 'default' } });
+  const seo = (settings?.seoDefaults as any) || {};
+  return res.status(200).json({ success: true, redirects: seo.redirects || [], data: seo.redirects || [] });
+});
+router.get('/referrals', async (_req, res) => {
+  const { prisma } = await import('../../lib/prisma');
+  const [coupons, raffles] = await Promise.all([
+    prisma.coupon.findMany({ take: 20, orderBy: { createdAt: 'desc' } }),
+    prisma.raffleCampaign.findMany({ take: 20, orderBy: { createdAt: 'desc' } }),
+  ]);
+  return res.status(200).json({ success: true, coupons, raffles, data: coupons });
+});
+router.get('/news', async (_req, res) => {
+  const { cmsService } = await import('../cms/cms.service');
+  const posts = await cmsService.getContentPosts('news');
+  return res.status(200).json({ success: true, posts, data: posts });
+});
+router.get('/blogs', async (_req, res) => {
+  const { cmsService } = await import('../cms/cms.service');
+  const posts = await cmsService.getContentPosts('blog');
+  return res.status(200).json({ success: true, posts, data: posts });
+});
+router.get('/guides', async (_req, res) => {
+  const { cmsService } = await import('../cms/cms.service');
+  const posts = await cmsService.getContentPosts('guide');
+  return res.status(200).json({ success: true, posts, data: posts });
+});
+
 export const adminRoutes = router;

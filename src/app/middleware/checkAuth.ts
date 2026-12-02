@@ -4,6 +4,7 @@ import status from 'http-status';
 import AppError from '../errorHelpers/AppError';
 import { CookieUtils } from '../utils/cookie';
 import { jwtUtils } from '../utils/jwt';
+import { isTokenBlacklisted } from '../utils/tokenBlacklist';
 import { env } from '../config/env';
 import { prisma } from '../lib/prisma';
 import { UserRole, UserStatus } from '../../generated/prisma';
@@ -41,6 +42,10 @@ export const checkAuth = (...requiredRoles: UserRole[]) => {
 
       if (!accessToken) {
         throw new AppError(status.UNAUTHORIZED, 'অননুমোদিত প্রবেশ! অনুগ্রহ করে লগইন করুন।');
+      }
+
+      if (isTokenBlacklisted(accessToken)) {
+        throw new AppError(status.UNAUTHORIZED, 'সেশন লগআউট করা হয়েছে। অনুগ্রহ করে পুনরায় লগইন করুন।');
       }
 
       const verified = jwtUtils.verifyAccessToken(accessToken);
@@ -81,7 +86,7 @@ export const optionalAuth = async (req: Request, _res: Response, next: NextFunct
       CookieUtils.getCookie(req, 'cs_access_token') ||
       req.headers.authorization?.split(' ')[1];
 
-    if (accessToken) {
+    if (accessToken && !isTokenBlacklisted(accessToken)) {
       const verified = jwtUtils.verifyAccessToken(accessToken);
       if (verified.success && verified.data) {
         req.user = verified.data;

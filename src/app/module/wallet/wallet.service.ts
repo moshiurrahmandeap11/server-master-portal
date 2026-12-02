@@ -51,13 +51,20 @@ export const walletService = {
 
     return {
       balance: Number(candidate.walletBalance),
-      transactions: transactions.map((t) => ({
-        ...t,
-        amount: Number(t.amount),
-        date: t.createdAt.toISOString(),
-        status: t.status.toLowerCase(),
-        type: t.type.toLowerCase(),
-      })),
+      transactions: transactions.map((t) => {
+        const rawType = String(t.type || '').toUpperCase();
+        const mappedType =
+          rawType === 'DEDUCTION' || rawType === 'APPLICATION_FEE' || rawType === 'FEE_DEDUCTION'
+            ? 'fee_deduction'
+            : rawType.toLowerCase();
+        return {
+          ...t,
+          amount: Number(t.amount),
+          date: t.createdAt.toISOString(),
+          status: t.status.toLowerCase(),
+          type: mappedType,
+        };
+      }),
     };
   },
 
