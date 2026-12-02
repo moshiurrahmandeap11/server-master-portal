@@ -97,6 +97,9 @@ export const adminExtendedService = {
       prisma.mediaItem.aggregate({ _sum: { fileSize: true }, _count: { id: true } }),
       prisma.applicationRequest.count({ where: { submittedAt: { gte: new Date(Date.now() - 86400000) } } }),
       prisma.searchAnalyticsLog.count({ where: { createdAt: { gte: new Date(Date.now() - 86400000) } } }),
+      prisma.candidate.count({ where: { role: { not: UserRole.ADMIN } } }),
+      prisma.notificationDelivery.count({ where: { channel: 'sms' } }),
+      prisma.notificationDelivery.count({ where: { channel: 'email' } }),
     ]);
 
     const budget = budgetRow || (await prisma.operationBudget.create({ data: { id: 'global' } }));
