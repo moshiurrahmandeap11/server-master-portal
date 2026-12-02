@@ -91,7 +91,7 @@ export const adminExtendedService = {
     startOfMonth.setDate(1);
     startOfMonth.setHours(0, 0, 0, 0);
 
-    const [expenses, budgetRow, mediaAgg, appCalls24h, searchCalls24h] = await Promise.all([
+    const [expenses, budgetRow, mediaAgg, appCalls24h, searchCalls24h, totalCandidates, smsCount, emailCount] = await Promise.all([
       prisma.expenseRecord.findMany({ orderBy: { incurredAt: 'desc' }, take: 50 }),
       prisma.operationBudget.findUnique({ where: { id: 'global' } }),
       prisma.mediaItem.aggregate({ _sum: { fileSize: true }, _count: { id: true } }),
