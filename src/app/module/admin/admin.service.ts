@@ -737,7 +737,7 @@ export const adminService = {
         take: 50,
       }),
       prisma.jobCircular.findMany({
-        where: { status: 'DRAFT' },
+        where: { status: 'DRAFT', deletedAt: null },
         orderBy: { createdAt: 'desc' },
         take: 50,
       }),
