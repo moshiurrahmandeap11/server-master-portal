@@ -130,7 +130,7 @@ export const cmsService = {
       operational,
       headerLinks: Array.isArray(settings.headerMenu) ? settings.headerMenu : [],
       footerLinks: settings.footerMenu || { columns: [] },
-      seo: settings.seoDefaults || {},
+      seo,
     };
   },
 
