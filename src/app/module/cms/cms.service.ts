@@ -72,10 +72,10 @@ export const cmsService = {
       return s;
     };
 
-    const general = {
-      siteName: settings.siteName || 'চাকরি সেবা',
-      tagline: settings.tagline || 'বাংলাদেশের বিশ্বস্ত সরকারি ও ব্যাংক চাকরি আবেদন প্ল্যাটফর্ম',
-      contactEmail: settings.contactEmail || 'support@chakrisheba.com',
+    const general: Record<string, any> = {
+      siteName: cleanText(settings.siteName, 'চাকরি সেবা'),
+      tagline: cleanText(settings.tagline, 'বাংলাদেশের বিশ্বস্ত সরকারি ও ব্যাংক চাকরি আবেদন প্ল্যাটফর্ম'),
+      contactEmail: (settings.contactEmail || 'support@moshiur.pro').replace(/chakrisheba\.com/gi, 'moshiur.pro'),
       supportPhone: cleanPlaceholderPhone(rawGeneral.supportPhone || settings.supportPhone),
       whatsappNumber: cleanPlaceholderPhone(rawGeneral.whatsappNumber),
       heroHeadline: 'সঠিক তথ্যে নির্ভুল সরকারি ও ব্যাংক চাকরি আবেদন',
