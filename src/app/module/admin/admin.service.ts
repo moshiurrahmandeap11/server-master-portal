@@ -743,7 +743,10 @@ export const adminService = {
       }),
     ]);
 
-    const mappedCrawlerDrafts = drafts.map((d: any) => {
+    const nonCircularRe = /(নিয়োগপত্র|training course|প্রশিক্ষণ মনোনয়ন|মনোনয়ন সংক্রান্ত|পরীক্ষার ফলাফল|চূড়ান্ত ফলাফল|মৌখিক পরীক্ষার সময়সূচি)/i;
+    const mappedCrawlerDrafts = drafts
+      .filter((d: any) => !nonCircularRe.test(String(d.title || '')))
+      .map((d: any) => {
       const raw = (typeof d.rawSourceData === 'object' && d.rawSourceData !== null) ? d.rawSourceData : {};
       const positions = Array.isArray(raw.positions) ? raw.positions : [];
       const firstPos = positions[0] || {};
