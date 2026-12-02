@@ -5,7 +5,8 @@ import { IRequestUser } from '../interfaces/requestUser.interface';
 
 export const jwtUtils = {
   createAccessToken: (payload: IRequestUser): string => {
-    return jwt.sign(payload, env.ACCESS_TOKEN_SECRET, { expiresIn: '15m' });
+    const exp = payload.role === 'ADMIN' ? '6h' : '2h';
+    return jwt.sign(payload, env.ACCESS_TOKEN_SECRET, { expiresIn: exp });
   },
 
   createRefreshToken: (payload: { candidateId: string }, expiresIn: '24h' | '30d' | '7d' = '7d'): string => {
