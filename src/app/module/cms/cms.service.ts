@@ -58,6 +58,14 @@ export const cmsService = {
       ? (settings.operational as Record<string, any>)
       : {};
 
+    const cleanText = (val: any, fallback: string) => {
+      const s = typeof val === 'string' ? val.trim() : '';
+      if (!s || /\?{3,}/.test(s)) return fallback;
+      return s
+        .replace(/https?:\/\/(?:www\.)?chakrisheba\.com/gi, 'https://job-portal.moshiur.pro')
+        .replace(/chakrisheba\.com/gi, 'job-portal.moshiur.pro');
+    };
+
     const cleanPlaceholderPhone = (val?: string | null) => {
       const s = String(val || '').trim();
       if (!s || s === '+8801700000000' || s === '01700-000000' || s === '01700000000') return '';
