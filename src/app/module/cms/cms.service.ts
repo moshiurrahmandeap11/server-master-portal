@@ -83,6 +83,13 @@ export const cmsService = {
       ...rawGeneral,
       supportPhoneNormalized: cleanPlaceholderPhone(rawGeneral.supportPhone || settings.supportPhone),
     };
+    general.siteName = cleanText(general.siteName, 'চাকরি সেবা');
+    general.tagline = cleanText(general.tagline, 'বাংলাদেশের বিশ্বস্ত সরকারি ও ব্যাংক চাকরি আবেদন প্ল্যাটফর্ম');
+    general.footerCopyright = cleanText(general.footerCopyright, `© ${new Date().getFullYear()} চাকরি সেবা (job-portal.moshiur.pro) • সর্বস্বত্ব সংরক্ষিত।`);
+    if (general.copyrightText) general.copyrightText = cleanText(general.copyrightText, general.footerCopyright);
+    if (typeof general.facebookUrl === 'string' && /chakrisheba/i.test(general.facebookUrl)) general.facebookUrl = '';
+    if (typeof general.telegramUrl === 'string' && /chakrisheba/i.test(general.telegramUrl)) general.telegramUrl = '';
+    if (typeof general.youtubeUrl === 'string' && /chakrisheba/i.test(general.youtubeUrl)) general.youtubeUrl = '';
     general.supportPhone = cleanPlaceholderPhone(general.supportPhone);
     general.whatsappNumber = cleanPlaceholderPhone(general.whatsappNumber);
 
