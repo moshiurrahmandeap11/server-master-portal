@@ -128,8 +128,11 @@ export const adminExtendedController = {
 
   // Support Tickets
   getSupportTickets: catchAsync(async (req: Request, res: Response) => {
-    const tickets = await adminExtendedService.getSupportTickets(req.query.status as string | undefined);
-    return res.status(200).json({ success: true, tickets, messages: tickets, data: tickets });
+    const [tickets, counts] = await Promise.all([
+      adminExtendedService.getSupportTickets(req.query.status as string | undefined),
+      adminExtendedService.getSupportTicketCounts(),
+    ]);
+    return res.status(200).json({ success: true, tickets, messages: tickets, counts, data: tickets });
   }),
 
   updateSupportTicket: catchAsync(async (req: Request, res: Response) => {
