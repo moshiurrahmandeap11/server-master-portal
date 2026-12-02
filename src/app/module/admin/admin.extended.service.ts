@@ -374,6 +374,17 @@ export const adminExtendedService = {
     });
   },
 
+  getSupportTicketCounts: async () => {
+    const all = await prisma.contactMessage.findMany({ select: { status: true } });
+    return {
+      total: all.length,
+      new: all.filter((t) => t.status === 'new' || t.status === 'unread').length,
+      in_progress: all.filter((t) => t.status === 'in_progress').length,
+      replied: all.filter((t) => t.status === 'replied').length,
+      closed: all.filter((t) => t.status === 'closed').length,
+    };
+  },
+
   updateSupportTicket: async (id: string, data: any) => {
     const allowed: any = {};
     if (data.status !== undefined) allowed.status = data.status;
