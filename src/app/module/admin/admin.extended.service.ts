@@ -363,7 +363,12 @@ export const adminExtendedService = {
   // 7. Support Tickets & Job Reports
   getSupportTickets: async (statusFilter?: string) => {
     return await prisma.contactMessage.findMany({
-      where: statusFilter && statusFilter !== 'all' ? { status: statusFilter } : undefined,
+      where:
+        statusFilter && statusFilter !== 'all'
+          ? statusFilter === 'new'
+            ? { status: { in: ['new', 'unread'] } }
+            : { status: statusFilter }
+          : undefined,
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
