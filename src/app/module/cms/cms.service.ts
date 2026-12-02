@@ -111,8 +111,19 @@ export const cmsService = {
     operational.bkashNumber = cleanPlaceholderPhone(operational.bkashNumber);
     operational.nagadNumber = cleanPlaceholderPhone(operational.nagadNumber);
 
+    const rawSeo = (settings.seoDefaults as Record<string, any>) || {};
+    const seo = {
+      ...rawSeo,
+      ...(rawSeo.defaultTitle ? { defaultTitle: cleanText(rawSeo.defaultTitle, 'চাকরি সেবা • Chakri Sheba | বিডি চাকরির খবর ও আবেদন সার্ভিস') } : {}),
+      ...(rawSeo.defaultDescription ? { defaultDescription: cleanText(rawSeo.defaultDescription, 'বাংলাদেশের সকল সরকারি ও বেসরকারি চাকরির নিয়মিত আপডেট এবং ঘরে বসেই নির্ভুল আবেদনের বিশ্বস্ত প্ল্যাটফর্ম।') } : {}),
+      ...(rawSeo.defaultOgImage && /chakrisheba\.com/i.test(rawSeo.defaultOgImage) ? { defaultOgImage: 'https://job-portal.moshiur.pro/og-image.png' } : {}),
+    };
+
     return {
       ...settings,
+      siteName: general.siteName,
+      tagline: general.tagline,
+      contactEmail: general.contactEmail,
       supportPhone: general.supportPhone,
       general,
       workflow,
