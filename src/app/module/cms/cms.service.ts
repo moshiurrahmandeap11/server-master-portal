@@ -79,7 +79,7 @@ export const cmsService = {
       supportPhone: cleanPlaceholderPhone(rawGeneral.supportPhone || settings.supportPhone),
       whatsappNumber: cleanPlaceholderPhone(rawGeneral.whatsappNumber),
       heroHeadline: 'সঠিক তথ্যে নির্ভুল সরকারি ও ব্যাংক চাকরি আবেদন',
-      footerCopyright: `© ${new Date().getFullYear()} চাকরি সেবা (Chakri Sheba)। সর্বস্বত্ব সংরক্ষিত।`,
+      footerCopyright: `© ${new Date().getFullYear()} চাকরি সেবা (job-portal.moshiur.pro) • সর্বস্বত্ব সংরক্ষিত।`,
       ...rawGeneral,
       supportPhoneNormalized: cleanPlaceholderPhone(rawGeneral.supportPhone || settings.supportPhone),
     };
