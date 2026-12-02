@@ -678,7 +678,16 @@ export const candidateService = {
           match: {
             overallScore,
             eligibilityStatus,
-            matchReasonsBn: reasons,
+            matchReasonsBn: Array.isArray(reasons) ? reasons : [],
+            qualificationGapsBn: [],
+            displayBandBn:
+              overallScore >= 90
+                ? 'উৎকৃষ্ট'
+                : overallScore >= 75
+                ? 'উপযুক্ত'
+                : overallScore >= 60
+                ? 'ভালো'
+                : 'আংশিক',
           },
         };
       })
