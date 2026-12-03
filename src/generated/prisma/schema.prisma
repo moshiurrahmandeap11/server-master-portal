@@ -277,7 +277,7 @@ model ApplicationRequest {
   candidateId          String
   candidate            Candidate         @relation(fields: [candidateId], references: [id], onDelete: Cascade)
   jobId                String
-  job                  JobCircular       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  job                  JobCircular       @relation(fields: [jobId], references: [id], onDelete: Restrict)
   positionIndex        Int               @default(0)
   positionName         String
   trackingNumber       String            @unique

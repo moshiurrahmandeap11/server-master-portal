@@ -136,12 +136,25 @@ export const authController = {
   getMe: catchAsync(async (req: Request, res: Response) => {
     const result = await authService.getMe(req.user!.candidateId);
     const roleName = (result.role || 'CANDIDATE').toLowerCase();
+    const rawImp = CookieUtils.getCookie(req, 'cs_impersonating');
+    let impersonatingName: string | null = null;
+    if (rawImp) {
+      try {
+        impersonatingName = decodeURIComponent(rawImp);
+      } catch {
+        impersonatingName = rawImp;
+      }
+    } else if ((req.user as any)?.isImpersonating) {
+      impersonatingName = result.name || 'Candidate';
+    }
 
     res.status(status.OK).json({
       statusCode: status.OK,
       success: true,
       isLoggedIn: true,
       role: roleName,
+      isImpersonating: Boolean(impersonatingName),
+      impersonatingName,
       user: result,
       message: 'প্রোফাইল লোড সফল হয়েছে।',
       data: result,

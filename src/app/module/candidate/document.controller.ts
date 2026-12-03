@@ -178,6 +178,18 @@ export const documentController = {
       where: { id: candidateId },
     });
 
+    const toProtectedDocUrl = (raw?: string | null): string | null => {
+      if (!raw) return null;
+      const s = String(raw).trim();
+      if (!s) return null;
+      if (/^\/api\/uploads\/candidate-documents\//.test(s)) return s;
+      if (/r2\.dev|r2\.cloudflarestorage\.com|\/uploads\/candidate-documents\//i.test(s)) {
+        const cleanBase = path.basename(s.split('?')[0]);
+        return cleanBase ? `/api/uploads/candidate-documents/${cleanBase}` : s;
+      }
+      return s;
+    };
+
     const mapped = docs.map((d) => {
       const resolvedType =
         d.slotType ||
@@ -186,14 +198,15 @@ export const documentController = {
           : d.type === DocumentType.SIGNATURE_300x80
           ? 'signature'
           : d.type.toLowerCase());
+      const safeUrl = toProtectedDocUrl(d.fileUrl) || d.fileUrl;
       return {
         id: d.id,
         title: d.title,
         type: resolvedType,
         slotType: resolvedType,
         category: d.category || resolvedType,
-        fileUrl: d.fileUrl,
-        dataUrl: d.fileUrl,
+        fileUrl: safeUrl,
+        dataUrl: safeUrl,
         fileSize: d.fileSize ? `${Math.round(d.fileSize / 1024)} KB` : '100 KB',
         mimeType: d.mimeType || 'image/jpeg',
         isVerified: d.isVerified,
@@ -204,13 +217,16 @@ export const documentController = {
       };
     });
 
+    const safePhoto = toProtectedDocUrl(candidate?.photoUrl || candidate?.avatarUrl);
+    const safeSig = toProtectedDocUrl(candidate?.signatureUrl);
+
     return res.status(200).json({
       success: true,
       documents: mapped,
       profile: candidate ? {
-        photoUrl: candidate.photoUrl || candidate.avatarUrl,
-        avatarUrl: candidate.avatarUrl || candidate.photoUrl,
-        signatureUrl: candidate.signatureUrl,
+        photoUrl: safePhoto,
+        avatarUrl: safePhoto,
+        signatureUrl: safeSig,
       } : null,
     });
   }),

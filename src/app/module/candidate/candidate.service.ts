@@ -37,21 +37,40 @@ export const candidateService = {
       institutionName: e.institute || '',
     }));
 
-    const photo = (safeProfile as any).photoUrl || (safeProfile as any).avatarUrl || null;
+    const toProtectedDocUrl = (raw?: string | null): string | null => {
+      if (!raw) return null;
+      const s = String(raw).trim();
+      if (!s || /^\/api\/uploads\/candidate-documents\//.test(s)) return s || null;
+      if (/r2\.dev|r2\.cloudflarestorage\.com|\/uploads\/candidate-documents\//i.test(s)) {
+        const cleanBase = path.basename(s.split('?')[0]);
+        return cleanBase ? `/api/uploads/candidate-documents/${cleanBase}` : s;
+      }
+      return s;
+    };
+
+    const photo = toProtectedDocUrl((safeProfile as any).photoUrl || (safeProfile as any).avatarUrl);
+    const signature = toProtectedDocUrl((safeProfile as any).signatureUrl);
 
     return {
       ...safeProfile,
       photoUrl: photo,
       avatarUrl: photo,
+      signatureUrl: signature,
+      nidFrontUrl: toProtectedDocUrl((safeProfile as any).nidFrontUrl),
+      nidBackUrl: toProtectedDocUrl((safeProfile as any).nidBackUrl),
       education: mappedEducations,
       educations: mappedEducations,
       skills: (safeProfile as any).skills || [],
       experiences: (safeProfile as any).experiences || [],
-      documents: (safeProfile.documents || []).map((d: any) => ({
-        ...d,
-        dataUrl: d.fileUrl,
-        type: d.slotType || (d.type === 'PHOTO_300x300' ? 'photo' : d.type === 'SIGNATURE_300x80' ? 'signature' : String(d.type).toLowerCase()),
-      })),
+      documents: (safeProfile.documents || []).map((d: any) => {
+        const safeUrl = toProtectedDocUrl(d.fileUrl) || d.fileUrl;
+        return {
+          ...d,
+          fileUrl: safeUrl,
+          dataUrl: safeUrl,
+          type: d.slotType || (d.type === 'PHOTO_300x300' ? 'photo' : d.type === 'SIGNATURE_300x80' ? 'signature' : String(d.type).toLowerCase()),
+        };
+      }),
       walletBalance: Number(safeProfile.walletBalance || 0),
     };
   },
@@ -532,7 +551,16 @@ export const candidateService = {
 
     const calcAgeYearsAt = (dobInput: any, refInput: any): { years: number; months: number; days: number } | null => {
       if (!dobInput) return null;
-      const dob = new Date(dobInput);
+      const bnDigits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+      let rawDob = String(dobInput).trim();
+      bnDigits.forEach((d, idx) => {
+        rawDob = rawDob.split(d).join(String(idx));
+      });
+      const dmyMatch = rawDob.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+      if (dmyMatch) {
+        rawDob = `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
+      }
+      const dob = new Date(rawDob);
       if (isNaN(dob.getTime())) return null;
       const ref = refInput && !isNaN(Date.parse(String(refInput))) ? new Date(String(refInput)) : new Date();
       let years = ref.getFullYear() - dob.getFullYear();
@@ -549,8 +577,10 @@ export const candidateService = {
       return { years, months, days };
     };
 
-    const quotaStr = String((candidate as any).quota || '').toLowerCase();
-    const hasQuotaAgeRelax = /(freedom|মুক্তিযোদ্ধা|disabled|প্রতিবন্ধী|ethnic|ক্ষুদ্র|নৃগোষ্ঠী|tribal)/.test(quotaStr);
+    const quotaStr = `${(candidate as any).quota || ''} ${(candidate as any).adminNote || ''}`.toLowerCase();
+    const hasQuotaAgeRelax =
+      /(freedom|মুক্তিযোদ্ধা|disabled|প্রতিবন্ধী|handicapped|physical|special|autism|ethnic|ক্ষুদ্র|নৃগোষ্ঠী|tribal)/.test(quotaStr) ||
+      Boolean((candidate as any).quotaCertificateUrl);
 
     const candidateSkills: string[] = (Array.isArray(candidate.skills) ? (candidate.skills as any[]) : [])
       .map((s) => (typeof s === 'string' ? s : s.name || '').toLowerCase())
@@ -562,9 +592,13 @@ export const candidateService = {
     const nowMs = Date.now();
     const scoredJobs = jobs
       .map((job) => {
-        // Filter out non-job result/routine/admit-card notices
+        // Filter out non-job result/routine/admit-card/appointment notices
         const titleCheck = `${job.titleBn || ''} ${job.title || ''}`.toLowerCase();
-        if (/(নিয়োগ পরীক্ষার ফলাফল|পরীক্ষার ফলাফল|চূড়ান্ত ফলাফল|মৌখিক পরীক্ষার সময়সূচি|অ্যাডমিট কার্ড ডাউনলোড)/.test(titleCheck)) {
+        if (
+          /(নিয়োগ পরীক্ষার ফলাফল|পরীক্ষার ফলাফল|চূড়ান্ত ফলাফল|ফলাফল প্রকাশ|মৌখিক পরীক্ষার সময়সূচি|সময়সূচি|অ্যাডমিট কার্ড|নিয়োগপত্র|প্রশিক্ষণ মনোনয়ন|training course|exam result|appointment letter)/.test(
+            titleCheck
+          )
+        ) {
           return null;
         }
 
@@ -586,8 +620,12 @@ export const candidateService = {
 
         if (ageObj) {
           const tooYoung = ageObj.years < minAge;
-          const tooOld = ageObj.years > maxAllowed || (ageObj.years === maxAllowed && (ageObj.months > 0 || ageObj.days > 0));
+          const tooOld =
+            ageObj.years > maxAllowed ||
+            (!hasQuotaAgeRelax && ageObj.years === maxAllowed && (ageObj.months > 0 || ageObj.days > 0));
           if (tooYoung || tooOld) return null;
+        } else if (minAge >= 18 && !candidateDob) {
+          // Wait until user specifies DOB? Still require age>=18 only when DOB exists; allow explore if incomplete
         }
 
         // Strict district quota check
@@ -597,8 +635,12 @@ export const candidateService = {
           return null;
         }
 
-        // Strict education hierarchy check
-        const reqEdu = String(jobEligibility.minEducation || jobEligibility.education || '').toLowerCase();
+        // Strict education hierarchy check (checks jobEligibility + positions[].minEducation + title specialty)
+        const positionsEdu = Array.isArray(job.positions)
+          ? (job.positions as any[]).map((p) => p?.minEducation || '').filter(Boolean).join(' ')
+          : '';
+        const rawEligEdu = String(jobEligibility.minEducation || jobEligibility.education || '').trim();
+        const reqEdu = `${!rawEligEdu || /বিজ্ঞপ্তি|যেকোনো/.test(rawEligEdu) ? positionsEdu : rawEligEdu}`.toLowerCase();
         const jobBlob = `${job.title} ${job.titleBn || ''} ${job.organization} ${JSON.stringify(job.positions || [])} ${JSON.stringify(jobEligibility)}`.toLowerCase();
         let eduEligible = true;
         if (userEduList.length > 0 && reqEdu && !reqEdu.includes('বিজ্ঞপ্তি অনুযায়ী') && !reqEdu.includes('যেকোনো')) {
@@ -608,6 +650,8 @@ export const candidateService = {
           else if (/(ডিপ্লোমা|diploma)/.test(reqEdu)) eduEligible = hasDiploma || hasGraduate || hasMasters;
           else if (/(hsc|এইচএসসি|উচ্চ মাধ্যমিক|আলিম)/.test(reqEdu)) eduEligible = hasHsc || hasDiploma || hasGraduate || hasMasters;
           else if (/(ssc|এসএসসি|মাধ্যমিক|দাখিল)/.test(reqEdu)) eduEligible = hasSsc || hasHsc || hasDiploma || hasGraduate || hasMasters;
+        } else if (userEduList.length > 0 && /(mbbs|এমবিবিএস|মেডিকেল অফিসার|চিকিৎসক)/.test(titleCheck)) {
+          eduEligible = hasMbbs;
         }
         if (!eduEligible) return null;
 

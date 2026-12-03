@@ -43,28 +43,70 @@ export const walletService = {
       throw new AppError(status.NOT_FOUND, 'প্রার্থী অ্যাকাউন্ট পাওয়া যায়নি।');
     }
 
-    const transactions = await prisma.walletTransaction.findMany({
-      where: { candidateId },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
+    const [transactions, applications] = await Promise.all([
+      prisma.walletTransaction.findMany({
+        where: { candidateId },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
+      prisma.applicationRequest.findMany({
+        where: { candidateId },
+        include: { job: { select: { title: true, titleBn: true } } },
+        orderBy: { submittedAt: 'desc' },
+        take: 50,
+      }),
+    ]);
+
+    const mappedTransactions = transactions.map((t) => {
+      const rawType = String(t.type || '').toUpperCase();
+      const mappedType =
+        rawType === 'DEDUCTION' || rawType === 'APPLICATION_FEE' || rawType === 'FEE_DEDUCTION'
+          ? 'fee_deduction'
+          : rawType.toLowerCase();
+      return {
+        ...t,
+        amount: Number(t.amount),
+        date: t.createdAt.toISOString(),
+        status: t.status.toLowerCase(),
+        type: mappedType,
+      };
     });
+
+    const referencedAppIds = new Set(
+      mappedTransactions.map((t: any) => t.referenceId).filter(Boolean)
+    );
+    const synthesizedAppTxs = applications
+      .filter((app) => !referencedAppIds.has(app.id))
+      .map((app) => {
+        const st = String(app.status || '').toUpperCase();
+        const mappedStatus =
+          st === 'REJECTED' || st === 'CANCELLED'
+            ? 'failed'
+            : st === 'PENDING'
+            ? 'pending'
+            : 'completed';
+        const jobLabel = app.job?.titleBn || app.job?.title || app.positionName || 'চাকরির আবেদন';
+        return {
+          id: `APP-TX-${app.id}`,
+          candidateId,
+          amount: Number(app.totalPaid ?? (Number(app.govtFee || 0) + Number(app.serviceFee || 0))),
+          type: 'fee_deduction',
+          method: app.paymentMethod || 'wallet',
+          status: mappedStatus,
+          trxId: app.transactionId || app.trackingNumber,
+          description: `${jobLabel} (${app.positionName}) আবেদন ফি (${app.trackingNumber})`,
+          referenceId: app.id,
+          date: app.submittedAt.toISOString(),
+        };
+      });
+
+    const combined = [...mappedTransactions, ...synthesizedAppTxs].sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    );
 
     return {
       balance: Number(candidate.walletBalance),
-      transactions: transactions.map((t) => {
-        const rawType = String(t.type || '').toUpperCase();
-        const mappedType =
-          rawType === 'DEDUCTION' || rawType === 'APPLICATION_FEE' || rawType === 'FEE_DEDUCTION'
-            ? 'fee_deduction'
-            : rawType.toLowerCase();
-        return {
-          ...t,
-          amount: Number(t.amount),
-          date: t.createdAt.toISOString(),
-          status: t.status.toLowerCase(),
-          type: mappedType,
-        };
-      }),
+      transactions: combined,
     };
   },
 

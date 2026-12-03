@@ -11,16 +11,24 @@ import { sendEmailSafely } from '../../utils/mailer';
 
 async function dispatchJobPublishAlerts(job: any) {
   try {
-    const subscribers = await prisma.candidate.findMany({
-      where: {
-        status: 'ACTIVE',
-        role: { not: 'ADMIN' },
-      },
-      select: { id: true, name: true, email: true, careerPreferences: true },
-      take: 200,
-    });
+    const [subscribers, alertSubs] = await Promise.all([
+      prisma.candidate.findMany({
+        where: {
+          status: 'ACTIVE',
+          role: { not: 'ADMIN' },
+        },
+        select: { id: true, name: true, email: true, careerPreferences: true },
+        take: 200,
+      }),
+      prisma.jobAlertSubscription.findMany({
+        select: { email: true },
+        take: 200,
+      }),
+    ]);
 
     const jobTitle = job.titleBn || job.title || 'নতুন চাকরির বিজ্ঞপ্তি';
+    const notifiedEmails = new Set<string>();
+
     for (const cand of subscribers) {
       const prefs = (cand.careerPreferences as any) || {};
       if (prefs.alertsEnabled === false && !prefs.categories?.length) continue;
@@ -39,12 +47,50 @@ async function dispatchJobPublishAlerts(job: any) {
         .catch(() => {});
 
       if (cand.email && prefs.emailAlerts !== false) {
+        notifiedEmails.add(cand.email.toLowerCase());
         sendEmailSafely({
           to: cand.email,
           subject: `নতুন নিয়োগ বিজ্ঞপ্তি: ${job.organization} — ${jobTitle}`,
           html: `<p>প্রিয় ${cand.name || 'প্রার্থী'},</p><p><strong>${job.organization}</strong>-এর নতুন নিয়োগ বিজ্ঞপ্তি প্রকাশিত হয়েছে:</p><p><strong>${jobTitle}</strong></p><p><a href="https://job-portal.moshiur.pro/jobs/${job.slug || job.id}">বিস্তারিত দেখুন ও আবেদন করুন</a></p>`,
         }).catch(() => {});
+        prisma.notificationDelivery
+          .create({
+            data: {
+              id: `DLV-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+              channel: 'email',
+              recipient: cand.email,
+              title: `নতুন নিয়োগ বিজ্ঞপ্তি: ${jobTitle}`,
+              message: `${job.organization}: ${jobTitle}`,
+              status: 'sent',
+              jobId: job.id,
+            },
+          })
+          .catch(() => {});
       }
+    }
+
+    for (const sub of alertSubs) {
+      const em = String(sub.email || '').trim().toLowerCase();
+      if (!em || !em.includes('@') || notifiedEmails.has(em)) continue;
+      notifiedEmails.add(em);
+      sendEmailSafely({
+        to: em,
+        subject: `জব অ্যালার্ট: ${job.organization} — ${jobTitle}`,
+        html: `<p><strong>${job.organization}</strong>-এর নতুন নিয়োগ বিজ্ঞপ্তি প্রকাশিত হয়েছে:</p><p><strong>${jobTitle}</strong></p><p><a href="https://job-portal.moshiur.pro/jobs/${job.slug || job.id}">বিস্তারিত দেখুন ও আবেদন করুন</a></p>`,
+      }).catch(() => {});
+      prisma.notificationDelivery
+        .create({
+          data: {
+            id: `DLV-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+            channel: 'email',
+            recipient: em,
+            title: `জব অ্যালার্ট: ${jobTitle}`,
+            message: `${job.organization}: ${jobTitle}`,
+            status: 'sent',
+            jobId: job.id,
+          },
+        })
+        .catch(() => {});
     }
   } catch (err: any) {
     console.warn('[dispatchJobPublishAlerts] skipped:', err?.message);
@@ -571,6 +617,9 @@ export const adminService = {
       where: { id },
       data: updatePayload,
     });
+    if (existing.status !== JobStatus.PUBLISHED && updated.status === JobStatus.PUBLISHED) {
+      dispatchJobPublishAlerts(updated).catch(() => {});
+    }
     await recordAdminAudit('UPDATE_JOB', 'JobCircular', id, { fields: Object.keys(updatePayload) });
     return updated;
   },
@@ -1708,6 +1757,9 @@ export const adminService = {
           where: { id: jobId },
           data: { status: newStatus },
         });
+        if (newStatus === 'PUBLISHED') {
+          dispatchJobPublishAlerts(updated).catch(() => {});
+        }
 
         return {
           success: true,
@@ -1749,6 +1801,8 @@ export const adminService = {
             where: { id: { in: jobIds } },
             data: { status: 'PUBLISHED' },
           });
+          const pubJobs = await prisma.jobCircular.findMany({ where: { id: { in: jobIds } } });
+          pubJobs.forEach((j) => dispatchJobPublishAlerts(j).catch(() => {}));
         }
         return {
           success: true,

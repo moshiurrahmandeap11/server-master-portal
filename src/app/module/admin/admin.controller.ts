@@ -479,6 +479,14 @@ export const adminController = {
       },
     });
     CookieUtils.setAuthCookies(res, accessToken, refreshToken, false);
+    res.cookie('cs_impersonating', encodeURIComponent(candidate.name || 'Candidate'), {
+      httpOnly: false,
+      secure: env.COOKIE_SECURE,
+      sameSite: (env.COOKIE_SECURE ? 'none' : 'lax') as 'none' | 'lax',
+      path: '/',
+      maxAge: 24 * 60 * 60 * 1000,
+      ...(env.COOKIE_DOMAIN ? { domain: env.COOKIE_DOMAIN } : {}),
+    });
     await recordAdminAudit('IMPERSONATE_CANDIDATE', 'Candidate', candidate.id, { email: candidate.email });
 
     return res.status(200).json({
@@ -492,6 +500,10 @@ export const adminController = {
 
   stopImpersonation: catchAsync(async (req: Request, res: Response) => {
     const backupToken = CookieUtils.getCookie(req, 'cs_admin_backup_token');
+    res.clearCookie('cs_impersonating', { path: '/' });
+    if (env.COOKIE_DOMAIN) {
+      res.clearCookie('cs_impersonating', { path: '/', domain: env.COOKIE_DOMAIN });
+    }
     if (backupToken) {
       const verified = jwtUtils.verifyAccessToken(backupToken);
       if (verified.success && verified.data && verified.data.role === 'ADMIN') {

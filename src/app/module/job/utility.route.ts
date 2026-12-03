@@ -275,42 +275,41 @@ router.get(
   }),
 );
 
-// GET /api/coupons/verify — Public/candidate coupon verification
-router.get(
-  '/coupons/verify',
-  optionalAuth,
-  catchAsync(async (req: Request, res: Response) => {
-    const code = String(req.query.code || '').trim().toUpperCase();
-    const amount = Number(req.query.amount || 50);
-    if (!code) {
-      return res.status(400).json({ success: false, valid: false, error: 'কুপন কোড প্রদান করুন।' });
-    }
-    const coupon = await prisma.coupon.findUnique({ where: { code } });
-    if (!coupon || coupon.status !== 'ACTIVE') {
-      return res.status(404).json({ success: false, valid: false, error: 'অবৈধ বা নিষ্ক্রিয় কুপন কোড।' });
-    }
-    if (coupon.expiresAt && coupon.expiresAt < new Date()) {
-      return res.status(400).json({ success: false, valid: false, error: 'কুপনটির মেয়াদ শেষ হয়ে গেছে।' });
-    }
-    if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) {
-      return res.status(400).json({ success: false, valid: false, error: 'কুপনটির ব্যবহারের সীমা শেষ।' });
-    }
-    const rawVal = Number(coupon.discountValue);
-    let discount =
-      coupon.discountType === 'PERCENTAGE' ? Math.round((amount * rawVal) / 100) : rawVal;
-    if (coupon.maxDiscount && Number(coupon.maxDiscount) > 0) {
-      discount = Math.min(discount, Number(coupon.maxDiscount));
-    }
-    discount = Math.max(0, Math.min(amount, discount));
-    return res.status(200).json({
-      success: true,
-      valid: true,
-      code: coupon.code,
-      discount,
-      finalAmount: Math.max(0, amount - discount),
-      coupon,
-    });
-  }),
-);
+// GET/POST /api/coupons/verify — Public/candidate coupon verification
+const handleVerifyCoupon = catchAsync(async (req: Request, res: Response) => {
+  const code = String(req.query.code || req.body?.code || '').trim().toUpperCase();
+  const amount = Number(req.query.amount ?? req.body?.amount ?? 50);
+  if (!code) {
+    return res.status(400).json({ success: false, valid: false, error: 'কুপন কোড প্রদান করুন।' });
+  }
+  const coupon = await prisma.coupon.findUnique({ where: { code } });
+  if (!coupon || coupon.status !== 'ACTIVE') {
+    return res.status(404).json({ success: false, valid: false, error: 'অবৈধ বা নিষ্ক্রিয় কুপন কোড।' });
+  }
+  if (coupon.expiresAt && coupon.expiresAt < new Date()) {
+    return res.status(400).json({ success: false, valid: false, error: 'কুপনটির মেয়াদ শেষ হয়ে গেছে।' });
+  }
+  if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) {
+    return res.status(400).json({ success: false, valid: false, error: 'কুপনটির ব্যবহারের সীমা শেষ।' });
+  }
+  const rawVal = Number(coupon.discountValue);
+  let discount =
+    coupon.discountType === 'PERCENTAGE' ? Math.round((amount * rawVal) / 100) : rawVal;
+  if (coupon.maxDiscount && Number(coupon.maxDiscount) > 0) {
+    discount = Math.min(discount, Number(coupon.maxDiscount));
+  }
+  discount = Math.max(0, Math.min(amount, discount));
+  return res.status(200).json({
+    success: true,
+    valid: true,
+    code: coupon.code,
+    discount,
+    finalAmount: Math.max(0, amount - discount),
+    coupon,
+  });
+});
+
+router.get('/coupons/verify', optionalAuth, handleVerifyCoupon);
+router.post('/coupons/verify', optionalAuth, handleVerifyCoupon);
 
 export const utilityRoutes = router;

@@ -17,7 +17,7 @@ export const formatJobItem = (j: any) => {
   const totalPostsNum = Number(j.totalPositions) || Number(j.positions?.reduce((acc: number, p: any) => acc + (Number(p.posts) || 0), 0)) || 1;
   const minEdu = j.eligibility?.education || j.positions?.[0]?.minEducation || 'বিজ্ঞপ্তি অনুসারে';
   const sal = j.positions?.[0]?.salary || 'জাতীয় পে স্কেল অনুযায়ী';
-  const grd = j.positions?.[0]?.grade || 'জাতীয় বেতন স্কেল';
+  const grd = j.eligibility?.grade || j.positions?.[0]?.grade || 'জাতীয় বেতন স্কেল';
   const catSlug = j.category?.slug || 'govt';
   const catLabel = j.category?.titleBn || 'সরকারি চাকরি';
 
@@ -45,11 +45,46 @@ export const formatJobItem = (j: any) => {
   };
 };
 
+const parsePaginationStrict = (rawPage: any, rawLimit: any) => {
+  let page = 1;
+  if (rawPage !== undefined && rawPage !== null && String(rawPage).trim() !== '') {
+    const parsedPage = Number(rawPage);
+    if (!Number.isInteger(parsedPage) || parsedPage < 1) {
+      throw new AppError(status.BAD_REQUEST, 'অবৈধ page মান (ন্যূনতম ১ হতে হবে)।');
+    }
+    page = parsedPage;
+  }
+
+  let limit = 20;
+  if (rawLimit !== undefined && rawLimit !== null && String(rawLimit).trim() !== '') {
+    const parsedLimit = Number(rawLimit);
+    if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100) {
+      throw new AppError(status.BAD_REQUEST, 'অবৈধ limit মান (১ থেকে ১০০ এর মধ্যে হতে হবে)।');
+    }
+    limit = parsedLimit;
+  }
+
+  return { page, limit, skip: (page - 1) * limit };
+};
+
+const sortJobsActiveFirst = <T extends { deadline?: Date | string | null; createdAt?: Date | string | null }>(list: T[]): T[] => {
+  const nowMs = Date.now();
+  return [...list].sort((a, b) => {
+    const da = a.deadline ? new Date(a.deadline).getTime() : Number.MAX_SAFE_INTEGER;
+    const db = b.deadline ? new Date(b.deadline).getTime() : Number.MAX_SAFE_INTEGER;
+    const aExpired = Number.isFinite(da) && da < nowMs;
+    const bExpired = Number.isFinite(db) && db < nowMs;
+    if (aExpired !== bExpired) return aExpired ? 1 : -1;
+    if (!aExpired) {
+      return (Number.isFinite(da) ? da : Number.MAX_SAFE_INTEGER) - (Number.isFinite(db) ? db : Number.MAX_SAFE_INTEGER);
+    }
+    return (Number.isFinite(db) ? db : 0) - (Number.isFinite(da) ? da : 0);
+  });
+};
+
 export const jobService = {
   getAllJobs: async (filters: IJobQueryFilters) => {
-    const page = Math.max(1, Number(filters.page) || 1);
-    const limit = Math.max(1, Math.min(100, Number(filters.limit) || 20));
-    const skip = (page - 1) * limit;
+    const { page, limit, skip } = parsePaginationStrict(filters.page, filters.limit);
 
     const where: Prisma.JobCircularWhereInput = {
       status: JobStatus.PUBLISHED,
@@ -92,19 +127,19 @@ export const jobService = {
       };
     }
 
-    const [jobs, total] = await Promise.all([
+    const [allMatching, total] = await Promise.all([
       prisma.jobCircular.findMany({
         where,
-        skip,
-        take: limit,
         include: { category: true },
         orderBy: { deadline: 'asc' },
       }),
       prisma.jobCircular.count({ where }),
     ]);
 
+    const sortedJobs = sortJobsActiveFirst(allMatching).slice(skip, skip + limit);
+
     return {
-      jobs: jobs.map(formatJobItem),
+      jobs: sortedJobs.map(formatJobItem),
       total,
       meta: {
         page,
@@ -116,9 +151,7 @@ export const jobService = {
   },
 
   searchJobs: async (query: Record<string, any>) => {
-    const page = Math.max(1, Number(query.page) || 1);
-    const limit = Math.max(1, Math.min(100, Number(query.limit) || 20));
-    const skip = (page - 1) * limit;
+    const { page, limit, skip } = parsePaginationStrict(query.page, query.limit);
 
     const searchTerm = (query.q || query.search || query.searchTerm || '').toString().trim();
     const category = query.category?.toString().trim();
@@ -142,16 +175,16 @@ export const jobService = {
       where.category = { slug: category };
     }
 
-    const [jobs, total] = await Promise.all([
+    const [allMatching, total] = await Promise.all([
       prisma.jobCircular.findMany({
         where,
-        skip,
-        take: limit,
         include: { category: true },
         orderBy: { createdAt: 'desc' },
       }),
       prisma.jobCircular.count({ where }),
     ]);
+
+    const sortedJobs = sortJobsActiveFirst(allMatching).slice(skip, skip + limit);
 
     if (searchTerm) {
       prisma.searchAnalyticsLog.create({
@@ -160,7 +193,7 @@ export const jobService = {
     }
 
     return {
-      jobs: jobs.map(formatJobItem),
+      jobs: sortedJobs.map(formatJobItem),
       total,
       meta: {
         page,
@@ -596,13 +629,19 @@ export const jobService = {
   },
 
   getJobByIdOrSlug: async (identifier: string) => {
+    let decoded = identifier;
+    try {
+      decoded = decodeURIComponent(identifier);
+    } catch {}
+    const slugCandidates = decoded !== identifier
+      ? [{ id: identifier }, { slug: identifier }, { id: decoded }, { slug: decoded }]
+      : [{ id: identifier }, { slug: identifier }];
+
     const job = await prisma.jobCircular.findFirst({
       where: {
         status: JobStatus.PUBLISHED,
-        OR: [
-          { id: identifier },
-          { slug: identifier },
-        ],
+        deletedAt: null,
+        OR: slugCandidates,
       },
       include: {
         category: true,
@@ -626,11 +665,42 @@ export const jobService = {
   },
 
   getCategories: async () => {
-    return await prisma.category.findMany({
-      orderBy: { orderIndex: 'asc' },
-      include: {
-        _count: { select: { jobs: true } },
-      },
+    const [categories, activeJobs] = await Promise.all([
+      prisma.category.findMany({
+        orderBy: { orderIndex: 'asc' },
+        include: {
+          _count: { select: { jobs: true } },
+        },
+      }),
+      prisma.jobCircular.findMany({
+        where: { status: JobStatus.PUBLISHED, deletedAt: null },
+        select: { id: true, categoryId: true, title: true, titleBn: true, organization: true },
+      }),
+    ]);
+
+    const inferCatMatch = (catSlug: string, job: { title: string; titleBn: string | null; organization: string }): boolean => {
+      const text = `${job.title} ${job.titleBn || ''} ${job.organization}`.toLowerCase();
+      const s = catSlug.toLowerCase();
+      if (s.includes('govt') || s.includes('government') || s.includes('ministry')) return /(সরকারি|মন্ত্রণালয়|অধিদপ্তর|পরিদপ্তর|কর|সরকার|ministry|directorate|rail|রেলওয়ে)/.test(text);
+      if (s.includes('bank')) return /(ব্যাংক|bank|আর্থিক)/.test(text);
+      if (s.includes('teacher') || s.includes('education')) return /(শিক্ষক|শিক্ষা|বিশ্ববিদ্যালয়|কলেজ|teacher|university|school)/.test(text);
+      if (s.includes('medical') || s.includes('health')) return /(স্বাস্থ্য|মেডিকেল|ডাক্তার|নার্স|health|medical|mbbs)/.test(text);
+      if (s.includes('engineer')) return /(ইঞ্জিনিয়ার|প্রকৌশলী|engineer|পলিটেকনিক)/.test(text);
+      if (s.includes('defense') || s.includes('police')) return /(সেনাবাহিনী|পুলিশ|নৌবাহিনী|বিমান|বিজিবি|আনসার|army|police)/.test(text);
+      if (s.includes('ngo')) return /(এনজিও|ngo|ব্র্যাক|brac|আশা)/.test(text);
+      if (s.includes('it') || s.includes('computer') || s.includes('software')) return /(কম্পিউটার|আইটি|সফটওয়্যার|ডেটা|প্রোগ্রামার|computer|software|it)/.test(text);
+      return false;
+    };
+
+    return categories.map((cat) => {
+      const directCount = activeJobs.filter((j) => j.categoryId === cat.id).length;
+      const inferredCount = activeJobs.filter((j) => !j.categoryId && inferCatMatch(cat.slug, j)).length;
+      const resolvedCount = Math.max(cat._count?.jobs || 0, directCount + inferredCount);
+      return {
+        ...cat,
+        jobCount: resolvedCount,
+        _count: { jobs: resolvedCount },
+      };
     });
   },
 

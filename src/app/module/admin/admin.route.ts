@@ -8,6 +8,9 @@ import { applicantCopyUpload, circularPdfUpload, mediaUpload } from '../../utils
 
 const router = Router();
 
+// Allow restoring preserved admin backup session cookie while currently impersonating candidate
+router.delete('/impersonate', adminController.stopImpersonation);
+
 // Admin and Operator guard
 router.use(checkAuth(UserRole.ADMIN, UserRole.OPERATOR));
 
@@ -129,7 +132,6 @@ router.get('/audit', adminController.getAudit);
 router.post('/audit', adminController.postAudit);
 router.get('/audit-logs', adminController.getAuditLogs);
 router.post('/impersonate', adminController.impersonateCandidate);
-router.delete('/impersonate', adminController.stopImpersonation);
 
 // Wallet Transactions
 router.get('/wallet-transactions', adminController.getWalletTransactions);
@@ -252,6 +254,7 @@ router.get('/sms', async (_req, res) => {
     totalNotifications,
   });
 });
+router.get('/email', adminExtendedController.getNotificationDeliveries);
 router.get('/sms/status', async (_req, res) => {
   return res.status(200).json({
     success: true,

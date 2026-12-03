@@ -22,6 +22,7 @@ import { utilityRoutes } from '../module/job/utility.route';
 const router = Router();
 
 router.use('/auth', authRoutes);
+router.post('/reset-password', validateRequest(authValidation.forgotPassword), authController.forgotPassword);
 router.post('/social/google', validateRequest(authValidation.googleSignIn), authController.googleSignIn);
 router.use('/candidate', candidateRoutes);
 router.use('/profile', candidateRoutes);

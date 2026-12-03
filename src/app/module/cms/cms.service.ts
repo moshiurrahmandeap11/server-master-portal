@@ -62,8 +62,25 @@ export const cmsService = {
       const s = typeof val === 'string' ? val.trim() : '';
       if (!s || /\?{3,}/.test(s)) return fallback;
       return s
+        .replace(/support@chakrisheba\.com/gi, 'support@moshiur.pro')
+        .replace(/https?:\/\/(?:www\.)?chakrisheba\.com\/og-image\.jpe?g/gi, 'https://job-portal.moshiur.pro/og-image.png')
         .replace(/https?:\/\/(?:www\.)?chakrisheba\.com/gi, 'https://job-portal.moshiur.pro')
-        .replace(/chakrisheba\.com/gi, 'job-portal.moshiur.pro');
+        .replace(/chakrisheba\.com/gi, 'job-portal.moshiur.pro')
+        .replace(/চাকরিসেবা\s*\(ChakriSheba[^)]*\)/gi, 'চাকরি সেবা (job-portal.moshiur.pro)')
+        .replace(/ChakriSheba\.com/gi, 'job-portal.moshiur.pro');
+    };
+
+    const sanitizeRecursive = (input: any): any => {
+      if (typeof input === 'string') return cleanText(input, '');
+      if (Array.isArray(input)) return input.map(sanitizeRecursive);
+      if (input && typeof input === 'object' && !(input instanceof Date)) {
+        const out: Record<string, any> = {};
+        for (const [k, v] of Object.entries(input)) {
+          out[k] = sanitizeRecursive(v);
+        }
+        return out;
+      }
+      return input;
     };
 
     const cleanPlaceholderPhone = (val?: string | null) => {
@@ -73,25 +90,26 @@ export const cmsService = {
     };
 
     const general: Record<string, any> = {
-      siteName: cleanText(settings.siteName, 'চাকরি সেবা'),
-      tagline: cleanText(settings.tagline, 'বাংলাদেশের বিশ্বস্ত সরকারি ও ব্যাংক চাকরি আবেদন প্ল্যাটফর্ম'),
-      contactEmail: (settings.contactEmail || 'support@moshiur.pro').replace(/chakrisheba\.com/gi, 'moshiur.pro'),
+      ...sanitizeRecursive(rawGeneral),
+      siteName: cleanText(rawGeneral.siteName || settings.siteName, 'চাকরি সেবা'),
+      tagline: cleanText(rawGeneral.tagline || settings.tagline, 'বাংলাদেশের বিশ্বস্ত সরকারি ও ব্যাংক চাকরি আবেদন প্ল্যাটফর্ম'),
+      contactEmail: cleanText(rawGeneral.contactEmail || settings.contactEmail || 'support@moshiur.pro', 'support@moshiur.pro'),
+      supportEmail: cleanText(rawGeneral.supportEmail || rawGeneral.contactEmail || settings.contactEmail || 'support@moshiur.pro', 'support@moshiur.pro'),
       supportPhone: cleanPlaceholderPhone(rawGeneral.supportPhone || settings.supportPhone),
       whatsappNumber: cleanPlaceholderPhone(rawGeneral.whatsappNumber),
       heroHeadline: 'সঠিক তথ্যে নির্ভুল সরকারি ও ব্যাংক চাকরি আবেদন',
-      footerCopyright: `© ${new Date().getFullYear()} চাকরি সেবা (job-portal.moshiur.pro) • সর্বস্বত্ব সংরক্ষিত।`,
-      ...rawGeneral,
+      footerCopyright: cleanText(
+        rawGeneral.footerCopyright || rawGeneral.copyrightText,
+        `© ${new Date().getFullYear()} চাকরি সেবা (job-portal.moshiur.pro) • সর্বস্বত্ব সংরক্ষিত।`
+      ),
       supportPhoneNormalized: cleanPlaceholderPhone(rawGeneral.supportPhone || settings.supportPhone),
     };
-    general.siteName = cleanText(general.siteName, 'চাকরি সেবা');
-    general.tagline = cleanText(general.tagline, 'বাংলাদেশের বিশ্বস্ত সরকারি ও ব্যাংক চাকরি আবেদন প্ল্যাটফর্ম');
-    general.footerCopyright = cleanText(general.footerCopyright, `© ${new Date().getFullYear()} চাকরি সেবা (job-portal.moshiur.pro) • সর্বস্বত্ব সংরক্ষিত।`);
-    if (general.copyrightText) general.copyrightText = cleanText(general.copyrightText, general.footerCopyright);
+    if (general.copyrightText) {
+      general.copyrightText = cleanText(general.copyrightText, general.footerCopyright);
+    }
     if (typeof general.facebookUrl === 'string' && /chakrisheba/i.test(general.facebookUrl)) general.facebookUrl = '';
     if (typeof general.telegramUrl === 'string' && /chakrisheba/i.test(general.telegramUrl)) general.telegramUrl = '';
     if (typeof general.youtubeUrl === 'string' && /chakrisheba/i.test(general.youtubeUrl)) general.youtubeUrl = '';
-    general.supportPhone = cleanPlaceholderPhone(general.supportPhone);
-    general.whatsappNumber = cleanPlaceholderPhone(general.whatsappNumber);
 
     const workflow = {
       defaultServiceFee: 50,
@@ -111,12 +129,15 @@ export const cmsService = {
     operational.bkashNumber = cleanPlaceholderPhone(operational.bkashNumber);
     operational.nagadNumber = cleanPlaceholderPhone(operational.nagadNumber);
 
-    const rawSeo = (settings.seoDefaults as Record<string, any>) || {};
+    const rawSeo = sanitizeRecursive((settings.seoDefaults as Record<string, any>) || {});
     const seo = {
       ...rawSeo,
       ...(rawSeo.defaultTitle ? { defaultTitle: cleanText(rawSeo.defaultTitle, 'চাকরি সেবা • Chakri Sheba | বিডি চাকরির খবর ও আবেদন সার্ভিস') } : {}),
       ...(rawSeo.defaultDescription ? { defaultDescription: cleanText(rawSeo.defaultDescription, 'বাংলাদেশের সকল সরকারি ও বেসরকারি চাকরির নিয়মিত আপডেট এবং ঘরে বসেই নির্ভুল আবেদনের বিশ্বস্ত প্ল্যাটফর্ম।') } : {}),
-      ...(rawSeo.defaultOgImage && /chakrisheba\.com/i.test(rawSeo.defaultOgImage) ? { defaultOgImage: 'https://job-portal.moshiur.pro/og-image.png' } : {}),
+      defaultOgImage:
+        rawSeo.defaultOgImage && !/chakrisheba\.com/i.test(rawSeo.defaultOgImage)
+          ? cleanText(rawSeo.defaultOgImage, 'https://job-portal.moshiur.pro/og-image.png')
+          : 'https://job-portal.moshiur.pro/og-image.png',
     };
 
     return {
@@ -125,6 +146,7 @@ export const cmsService = {
       tagline: general.tagline,
       contactEmail: general.contactEmail,
       supportPhone: general.supportPhone,
+      seoDefaults: seo,
       general,
       workflow,
       operational,

@@ -25,6 +25,8 @@ router.post('/import-resume', circularPdfUpload.single('file'), candidateControl
 router.post('/upload-document', documentUpload.single('file'), documentController.uploadDocument);
 router.get('/documents', documentController.getDocuments);
 router.post('/documents', validateRequest(candidateValidation.addDocument), candidateController.addDocument);
+router.put('/documents/:id', documentController.updateDocument);
+router.patch('/documents/:id', documentController.updateDocument);
 router.delete('/documents', documentController.deleteDocument);
 router.delete('/documents/:id', documentController.deleteDocument);
 

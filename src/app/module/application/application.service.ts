@@ -277,6 +277,7 @@ export const applicationService = {
               organization: true,
               deadline: true,
               officialPdfUrl: true,
+              positions: true,
             },
           },
         },
@@ -303,18 +304,29 @@ export const applicationService = {
       return sum + Number(a.totalPaid ?? (Number(a.govtFee || 0) + Number(a.serviceFee || 0)));
     }, 0);
 
-    const mapped = apps.map((a: any) => ({
-      ...a,
-      status: normalizeAppStatus(a.status),
-      rawStatus: a.status,
-      postName: a.positionName || a.job?.title || 'নির্ধারিত পদ',
-      candidateName: a.candidate?.nameBn || a.candidate?.name || '',
-      jobTitle: a.job?.title || a.job?.titleBn || a.positionName || 'চাকরির বিজ্ঞপ্তি',
-      organization: a.job?.organization || '',
-      date: a.submittedAt ? new Date(a.submittedAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-      totalAmount: Number(a.totalPaid ?? (Number(a.govtFee || 0) + Number(a.serviceFee || 0))),
-      trxId: a.transactionId || '',
-    }));
+    const mapped = apps.map((a: any) => {
+      const positionsArr = Array.isArray(a.job?.positions) ? a.job.positions : [];
+      const resolvedPostName =
+        a.positionName ||
+        positionsArr[Number(a.positionIndex) || 0]?.title ||
+        a.job?.titleBn ||
+        a.job?.title ||
+        'নির্ধারিত পদ';
+      return {
+        ...a,
+        status: normalizeAppStatus(a.status),
+        rawStatus: a.status,
+        postName: resolvedPostName,
+        positionName: resolvedPostName,
+        rollNumber: a.rollNumber || '',
+        candidateName: a.candidate?.nameBn || a.candidate?.name || '',
+        jobTitle: a.job?.titleBn || a.job?.title || resolvedPostName || 'চাকরির বিজ্ঞপ্তি',
+        organization: a.job?.organization || '',
+        date: a.submittedAt ? new Date(a.submittedAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+        totalAmount: Number(a.totalPaid ?? (Number(a.govtFee || 0) + Number(a.serviceFee || 0))),
+        trxId: a.transactionId || '',
+      };
+    });
 
     return {
       applications: mapped,
