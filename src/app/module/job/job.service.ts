@@ -371,50 +371,15 @@ export const jobService = {
       deletedAt: null,
     };
 
-    const searchTerm = (filters.searchTerm || (filters as any).search || (filters as any).q || '').trim();
-    if (searchTerm) {
-      where.OR = [
-        { id: { contains: searchTerm, mode: 'insensitive' } },
-        { slug: { contains: searchTerm, mode: 'insensitive' } },
-        { title: { contains: searchTerm, mode: 'insensitive' } },
-        { titleBn: { contains: searchTerm, mode: 'insensitive' } },
-        { organization: { contains: searchTerm, mode: 'insensitive' } },
-      ];
-    }
-
-    if (filters.category) {
-      const rawCat = String(filters.category).trim();
-      const cleanCat = rawCat.replace(/^cat-/i, '');
-      where.category = {
-        OR: [
-          { slug: rawCat },
-          { slug: cleanCat },
-          { id: rawCat },
-        ],
-      };
-    }
-
     if (filters.isFeatured !== undefined) {
       where.isFeatured = String(filters.isFeatured) === 'true';
     }
 
-    if (filters.closingSoon) {
-      const now = new Date();
-      const threeDaysLater = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
-      where.deadline = {
-        gte: now,
-        lte: threeDaysLater,
-      };
-    }
-
-    const [allMatching, total] = await Promise.all([
-      prisma.jobCircular.findMany({
-        where,
-        include: { category: true },
-        orderBy: { deadline: 'asc' },
-      }),
-      prisma.jobCircular.count({ where }),
-    ]);
+    const allPublished = await prisma.jobCircular.findMany({
+      where,
+      include: { category: true },
+      orderBy: { deadline: 'asc' },
+    });
 
     const sortedJobs = sortJobsActiveFirst(allMatching).slice(skip, skip + limit);
 
