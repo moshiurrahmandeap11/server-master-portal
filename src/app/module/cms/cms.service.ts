@@ -76,12 +76,21 @@ export const cmsService = {
   },
 
   getPageBySlug: async (slug: string) => {
-    const cleanSlug = slug.startsWith('/') ? slug : `/${slug}`;
+    const raw = String(slug || 'home').trim();
+    const cleanNoSlash = raw.replace(/^\/+/, '') || 'home';
+    const withSlash = `/${cleanNoSlash}`;
+
+    if (cleanNoSlash === 'home') {
+      await cmsService.ensureDefaultHomePage();
+    }
+
     const page = await prisma.pageRecord.findFirst({
       where: {
         OR: [
-          { slug: cleanSlug },
-          { id: slug },
+          { slug: cleanNoSlash },
+          { slug: withSlash },
+          { id: raw },
+          { id: cleanNoSlash },
         ],
       },
     });
