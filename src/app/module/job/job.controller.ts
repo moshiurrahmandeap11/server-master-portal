@@ -15,6 +15,7 @@ export const jobController = {
       data: result.jobs,
       total: result.total,
       totalPages: result.meta?.totalPages || 1,
+      statusCounts: result.statusCounts,
       meta: result.meta,
     });
   }),
