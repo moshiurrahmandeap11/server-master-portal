@@ -381,16 +381,21 @@ export const jobService = {
       orderBy: { deadline: 'asc' },
     });
 
-    const sortedJobs = sortJobsActiveFirst(allMatching).slice(skip, skip + limit);
+    const statusCounts = computeStatusCounts(allPublished);
+    const matched = applyJobFilters(allPublished, filters);
+    const total = matched.length;
+    const sortedJobs = sortJobsActiveFirst(matched).slice(skip, skip + limit);
 
     return {
       jobs: sortedJobs.map(formatJobItem),
       total,
+      statusCounts,
       meta: {
         page,
         limit,
         total,
-        totalPages: Math.ceil(total / limit),
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+        statusCounts,
       },
     };
   },
