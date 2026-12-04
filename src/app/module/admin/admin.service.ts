@@ -1458,8 +1458,9 @@ export const adminService = {
 
   // Pages & CMS
   getAllPages: async () => {
+    await cmsService.ensureDefaultHomePage();
     return await prisma.pageRecord.findMany({
-      orderBy: { updatedAt: 'desc' },
+      orderBy: [{ isSystemPage: 'desc' }, { updatedAt: 'desc' }],
     });
   },
 
