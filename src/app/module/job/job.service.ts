@@ -406,35 +406,18 @@ export const jobService = {
     const searchTerm = (query.q || query.search || query.searchTerm || '').toString().trim();
     const category = query.category?.toString().trim();
 
-    const where: Prisma.JobCircularWhereInput = {
-      status: JobStatus.PUBLISHED,
-      deletedAt: null,
-    };
+    const allPublished = await prisma.jobCircular.findMany({
+      where: {
+        status: JobStatus.PUBLISHED,
+        deletedAt: null,
+      },
+      include: { category: true },
+      orderBy: { createdAt: 'desc' },
+    });
 
-    if (searchTerm) {
-      where.OR = [
-        { id: { contains: searchTerm, mode: 'insensitive' } },
-        { slug: { contains: searchTerm, mode: 'insensitive' } },
-        { title: { contains: searchTerm, mode: 'insensitive' } },
-        { titleBn: { contains: searchTerm, mode: 'insensitive' } },
-        { organization: { contains: searchTerm, mode: 'insensitive' } },
-      ];
-    }
-
-    if (category && category !== 'all') {
-      where.category = { slug: category };
-    }
-
-    const [allMatching, total] = await Promise.all([
-      prisma.jobCircular.findMany({
-        where,
-        include: { category: true },
-        orderBy: { createdAt: 'desc' },
-      }),
-      prisma.jobCircular.count({ where }),
-    ]);
-
-    const sortedJobs = sortJobsActiveFirst(allMatching).slice(skip, skip + limit);
+    const matched = applyJobFilters(allPublished, query);
+    const total = matched.length;
+    const sortedJobs = sortJobsActiveFirst(matched).slice(skip, skip + limit);
 
     if (searchTerm) {
       prisma.searchAnalyticsLog.create({
@@ -449,7 +432,7 @@ export const jobService = {
         page,
         limit,
         total,
-        totalPages: Math.ceil(total / limit),
+        totalPages: Math.max(1, Math.ceil(total / limit)),
       },
     };
   },
@@ -927,20 +910,6 @@ export const jobService = {
         select: { id: true, categoryId: true, title: true, titleBn: true, organization: true },
       }),
     ]);
-
-    const inferCatMatch = (catSlug: string, job: { title: string; titleBn: string | null; organization: string }): boolean => {
-      const text = `${job.title} ${job.titleBn || ''} ${job.organization}`.toLowerCase();
-      const s = catSlug.toLowerCase();
-      if (s.includes('govt') || s.includes('government') || s.includes('ministry')) return /(সরকারি|মন্ত্রণালয়|অধিদপ্তর|পরিদপ্তর|কর|সরকার|ministry|directorate|rail|রেলওয়ে)/.test(text);
-      if (s.includes('bank')) return /(ব্যাংক|bank|আর্থিক)/.test(text);
-      if (s.includes('teacher') || s.includes('education')) return /(শিক্ষক|শিক্ষা|বিশ্ববিদ্যালয়|কলেজ|teacher|university|school)/.test(text);
-      if (s.includes('medical') || s.includes('health')) return /(স্বাস্থ্য|মেডিকেল|ডাক্তার|নার্স|health|medical|mbbs)/.test(text);
-      if (s.includes('engineer')) return /(ইঞ্জিনিয়ার|প্রকৌশলী|engineer|পলিটেকনিক)/.test(text);
-      if (s.includes('defense') || s.includes('police')) return /(সেনাবাহিনী|পুলিশ|নৌবাহিনী|বিমান|বিজিবি|আনসার|army|police)/.test(text);
-      if (s.includes('ngo')) return /(এনজিও|ngo|ব্র্যাক|brac|আশা)/.test(text);
-      if (s.includes('it') || s.includes('computer') || s.includes('software')) return /(কম্পিউটার|আইটি|সফটওয়্যার|ডেটা|প্রোগ্রামার|computer|software|it)/.test(text);
-      return false;
-    };
 
     return categories.map((cat) => {
       const directCount = activeJobs.filter((j) => j.categoryId === cat.id).length;
