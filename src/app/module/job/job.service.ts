@@ -82,6 +82,286 @@ const sortJobsActiveFirst = <T extends { deadline?: Date | string | null; create
   });
 };
 
+const BD_OFFSET_MS = 6 * 60 * 60 * 1000;
+
+const toBdDateString = (d: Date): string =>
+  new Date(d.getTime() + BD_OFFSET_MS).toISOString().slice(0, 10);
+
+const getBdTodayBounds = () => {
+  const now = new Date();
+  const todayStr = toBdDateString(now);
+  const start = new Date(`${todayStr}T00:00:00.000+06:00`);
+  const end = new Date(`${todayStr}T23:59:59.999+06:00`);
+  return { now, todayStr, start, end };
+};
+
+const inferCatMatch = (
+  catSlug: string,
+  job: { title?: string | null; titleBn?: string | null; organization?: string | null },
+): boolean => {
+  const text = `${job.title || ''} ${job.titleBn || ''} ${job.organization || ''}`.toLowerCase();
+  const s = catSlug.toLowerCase();
+  if (s === 'govt' || s.includes('government') || s.includes('ministry') || s.includes('directorate') || s === 'bcs') {
+    return /(সরকারি|মন্ত্রণালয়|অধিদপ্তর|পরিদপ্তর|কর|সরকার|বিসিএস|bcs|ministry|directorate|rail|রেলওয়ে)/.test(text);
+  }
+  if (s.includes('bank')) return /(ব্যাংক|bank|আর্থিক)/.test(text);
+  if (s.includes('teacher') || s.includes('education')) return /(শিক্ষক|শিক্ষা|বিশ্ববিদ্যালয়|কলেজ|teacher|university|school)/.test(text);
+  if (s.includes('railway')) return /(রেলওয়ে|railway)/.test(text);
+  if (s.includes('medical') || s.includes('health')) return /(স্বাস্থ্য|মেডিকেল|ডাক্তার|নার্স|health|medical|mbbs)/.test(text);
+  if (s.includes('engineer')) return /(ইঞ্জিনিয়ার|প্রকৌশলী|engineer|পলিটেকনিক)/.test(text);
+  if (s.includes('defense') || s.includes('police')) return /(সেনাবাহিনী|পুলিশ|নৌবাহিনী|বিমান|বিজিবি|আনসার|army|police)/.test(text);
+  if (s.includes('ngo') || s.includes('development')) return /(এনজিও|ngo|ব্র্যাক|brac|আশা|উন্নয়ন)/.test(text);
+  if (s.includes('private')) return /(বেসরকারি|কর্পোরেট|private|company|লিমিটেড)/.test(text);
+  if (s.includes('it') || s.includes('computer') || s.includes('software')) return /(কম্পিউটার|আইটি|সফটওয়্যার|ডেটা|প্রোগ্রামার|computer|software)/.test(text);
+  return false;
+};
+
+const CATEGORY_ALIASES: Record<string, string[]> = {
+  govt: ['govt', 'government-jobs', 'bcs', 'ministry-jobs', 'directorate-jobs'],
+  'government-jobs': ['govt', 'government-jobs', 'bcs', 'ministry-jobs', 'directorate-jobs'],
+  bank: ['bank', 'bank-jobs', 'bangladesh-bank', 'state-owned-banks', 'private-bank-jobs'],
+  'bank-jobs': ['bank', 'bank-jobs', 'bangladesh-bank', 'state-owned-banks', 'private-bank-jobs'],
+  teacher: ['teacher', 'teacher-jobs', 'education-jobs'],
+  'teacher-jobs': ['teacher', 'teacher-jobs', 'education-jobs'],
+  health: ['health', 'medical-jobs'],
+  'medical-jobs': ['health', 'medical-jobs'],
+  engineer: ['engineer', 'engineering-jobs'],
+  'engineering-jobs': ['engineer', 'engineering-jobs'],
+  ngo: ['ngo', 'ngo-jobs', 'development-jobs'],
+  'ngo-jobs': ['ngo', 'ngo-jobs', 'development-jobs'],
+  private: ['private', 'private-jobs'],
+  'private-jobs': ['private', 'private-jobs'],
+  railway: ['railway', 'railway-jobs'],
+  defense: ['defense', 'defense-jobs', 'police-jobs'],
+};
+
+const matchesCategoryFilter = (job: any, rawCat: string): boolean => {
+  const normalized = rawCat.trim().toLowerCase().replace(/^cat-/, '');
+  if (!normalized || normalized === 'all') return true;
+  const aliases = CATEGORY_ALIASES[normalized] || [normalized];
+
+  const jobCatSlug = String(job.category?.slug || '').toLowerCase();
+  const jobCatId = String(job.category?.id || job.categoryId || '').toLowerCase().replace(/^cat-/, '');
+  const jobCatBn = String(job.category?.titleBn || '').toLowerCase();
+
+  if (jobCatSlug && (aliases.includes(jobCatSlug) || jobCatSlug === normalized)) return true;
+  if (jobCatId && (aliases.includes(jobCatId) || jobCatId === normalized)) return true;
+  if (aliases.includes('govt') && (jobCatBn.includes('সরকারি') || jobCatBn.includes('মন্ত্রণালয়') || jobCatBn.includes('বিসিএস'))) return true;
+  if (aliases.includes('bank') && jobCatBn.includes('ব্যাংক')) return true;
+
+  if (!job.categoryId) {
+    if (inferCatMatch(normalized, job)) return true;
+    // formatJobItem treats uncategorized jobs as 'govt' by default
+    if (normalized === 'govt' || normalized === 'government-jobs') {
+      const isOtherSpecific =
+        inferCatMatch('bank', job) ||
+        inferCatMatch('ngo', job) ||
+        inferCatMatch('private', job);
+      return !isOtherSpecific;
+    }
+  }
+  return false;
+};
+
+const getJobEducationText = (job: any): string => {
+  const elig = (job.eligibility as any) || {};
+  const posArr = Array.isArray(job.positions) ? (job.positions as any[]) : [];
+  return [
+    elig.education,
+    elig.minEducationLevel,
+    elig.educationLevel,
+    ...posArr.map((p) => p?.minEducation),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+};
+
+const matchesEducationFilter = (job: any, rawEdu: string): boolean => {
+  const edu = rawEdu.trim().toLowerCase();
+  if (!edu || edu === 'all') return true;
+  const text = getJobEducationText(job);
+  if (!text) return false;
+
+  if (edu === 'ssc') return /\bssc\b|এসএসসি|মাধ্যমিক/.test(text);
+  if (edu === 'hsc') return /\bhsc\b|এইচএসসি|উচ্চ\s*মাধ্যমিক/.test(text);
+  if (edu === 'diploma') return /diploma|ডিপ্লোমা/.test(text);
+  if (edu === 'graduate') {
+    return /স্নাতক(?!োত্তর)|ডিগ্রি|অনার্স|honour|bachelor|graduate|\bb\.?\s?(?:sc|a|com)\b|bsc|bba/.test(text);
+  }
+  if (edu === 'postgraduate') {
+    return /মাস্টার্স|স্নাতকোত্তর|master|\bm\.?\s?(?:sc|a|ba|com)\b/.test(text);
+  }
+  if (edu === 'mbbs') return /mbbs|bds|এমবিবিএস|মেডিকেল/.test(text);
+  return text.includes(edu);
+};
+
+const matchesDeadlineFilter = (job: any, rawDeadline: string): boolean => {
+  const val = rawDeadline.trim().toLowerCase();
+  if (!val || val === 'all') return true;
+  if (!job.deadline) return false;
+
+  const deadlineDate = new Date(job.deadline);
+  if (isNaN(deadlineDate.getTime())) return false;
+
+  const { todayStr, start, end } = getBdTodayBounds();
+  const jobDeadlineBd = toBdDateString(deadlineDate);
+
+  if (val === 'today') return jobDeadlineBd === todayStr;
+  if (val === 'ongoing') return deadlineDate.getTime() >= start.getTime();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return jobDeadlineBd === val;
+
+  const daysMatch = val.match(/^(\d+)d$/);
+  if (daysMatch) {
+    const days = Number(daysMatch[1]);
+    const maxEnd = new Date(end.getTime() + days * 24 * 60 * 60 * 1000);
+    return deadlineDate.getTime() >= start.getTime() && deadlineDate.getTime() <= maxEnd.getTime();
+  }
+  return true;
+};
+
+const matchesPublishedFilter = (job: any, rawPublished: string): boolean => {
+  const val = rawPublished.trim().toLowerCase();
+  if (!val || val === 'all') return true;
+  if (!job.createdAt) return false;
+
+  const created = new Date(job.createdAt);
+  if (isNaN(created.getTime())) return false;
+
+  const { now, todayStr } = getBdTodayBounds();
+  const jobPubBd = toBdDateString(created);
+
+  if (val === 'today') {
+    return jobPubBd === todayStr || now.getTime() - created.getTime() <= 24 * 60 * 60 * 1000;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return jobPubBd === val;
+
+  const daysMatch = val.match(/^(\d+)d$/);
+  if (daysMatch) {
+    const days = Number(daysMatch[1]);
+    const minStart = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+    return created.getTime() >= minStart.getTime();
+  }
+  return true;
+};
+
+const matchesSearchTerm = (job: any, rawSearch: string): boolean => {
+  const q = rawSearch.trim().toLowerCase();
+  if (!q) return true;
+  const elig = (job.eligibility as any) || {};
+  const posArr = Array.isArray(job.positions) ? (job.positions as any[]) : [];
+  const haystack = [
+    job.id,
+    job.slug,
+    job.title,
+    job.titleBn,
+    job.organization,
+    job.category?.titleBn,
+    elig.education,
+    elig.grade,
+    ...posArr.flatMap((p) => [p?.title, p?.grade, p?.minEducation, p?.salary]),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  return haystack.includes(q);
+};
+
+const computeStatusCounts = (jobs: any[]) => {
+  const { now, start } = getBdTodayBounds();
+  let newToday = 0;
+  let ongoing = 0;
+  let endingSoon = 0;
+  let endingToday = 0;
+
+  for (const job of jobs) {
+    const deadlineMs = job.deadline ? new Date(job.deadline).getTime() : NaN;
+    const isExpired = !Number.isFinite(deadlineMs) || deadlineMs < start.getTime();
+    if (isExpired) continue;
+
+    ongoing++;
+    const createdMs = job.createdAt ? new Date(job.createdAt).getTime() : 0;
+    const within48h = createdMs > 0 && now.getTime() - createdMs <= 48 * 60 * 60 * 1000;
+    if (job.isFeatured || within48h) newToday++;
+
+    const daysRemaining = Math.max(0, Math.ceil((deadlineMs - now.getTime()) / (1000 * 60 * 60 * 24)));
+    if (daysRemaining > 0 && daysRemaining <= 7) endingSoon++;
+    if (daysRemaining <= 1) endingToday++;
+  }
+
+  return { newToday, ongoing, endingSoon, endingToday };
+};
+
+const applyJobFilters = (jobs: any[], filters: IJobQueryFilters): any[] => {
+  const searchTerm = (filters.searchTerm || filters.search || filters.q || '').trim();
+  const category = (filters.category || '').trim();
+  const education = (filters.education || '').trim();
+  const deadlineFilter = (filters.deadlineFilter || filters.deadline || (String(filters.closingSoon) === 'true' ? '3d' : '')).trim();
+  const publishedFilter = (filters.publishedFilter || filters.publishedAt || '').trim();
+  const statusFilter = (filters.statusFilter || '').trim().toLowerCase();
+  const onlyUrgent = String(filters.onlyUrgent) === 'true';
+  const organization = (filters.organization || '').trim().toLowerCase();
+  const district = (filters.district || '').trim().toLowerCase();
+  const calcAge = filters.calcAge !== undefined && filters.calcAge !== '' ? Number(filters.calcAge) : null;
+  const calcEducation = (filters.calcEducation || '').trim().toLowerCase();
+
+  const { now, start } = getBdTodayBounds();
+
+  return jobs.filter((job) => {
+    if (searchTerm && !matchesSearchTerm(job, searchTerm)) return false;
+    if (category && category !== 'all' && !matchesCategoryFilter(job, category)) return false;
+    if (education && education !== 'all' && !matchesEducationFilter(job, education)) return false;
+    if (deadlineFilter && deadlineFilter !== 'all' && !matchesDeadlineFilter(job, deadlineFilter)) return false;
+    if (publishedFilter && publishedFilter !== 'all' && !matchesPublishedFilter(job, publishedFilter)) return false;
+
+    if (organization && organization !== 'all') {
+      if (!String(job.organization || '').toLowerCase().includes(organization)) return false;
+    }
+
+    if (district && district !== 'all') {
+      const distText = String((job.eligibility as any)?.districts || '').toLowerCase();
+      if (distText && !distText.includes('সকল') && !distText.includes('all') && !distText.includes(district)) {
+        return false;
+      }
+    }
+
+    const deadlineMs = job.deadline ? new Date(job.deadline).getTime() : NaN;
+    const isExpired = !Number.isFinite(deadlineMs) || deadlineMs < start.getTime();
+    const daysRemaining = Number.isFinite(deadlineMs)
+      ? Math.max(0, Math.ceil((deadlineMs - now.getTime()) / (1000 * 60 * 60 * 24)))
+      : 15;
+
+    if (onlyUrgent && (isExpired || daysRemaining > 3)) return false;
+
+    if (statusFilter && statusFilter !== 'all') {
+      if (isExpired) return false;
+      if (statusFilter === 'new_today') {
+        const createdMs = job.createdAt ? new Date(job.createdAt).getTime() : 0;
+        const within48h = createdMs > 0 && now.getTime() - createdMs <= 48 * 60 * 60 * 1000;
+        if (!job.isFeatured && !within48h) return false;
+      } else if (statusFilter === 'ending_soon') {
+        if (daysRemaining <= 0 || daysRemaining > 7) return false;
+      } else if (statusFilter === 'ending_today') {
+        if (daysRemaining > 1) return false;
+      }
+    }
+
+    if (calcAge !== null && Number.isFinite(calcAge)) {
+      const elig = (job.eligibility as any) || {};
+      const minAge = Number(elig.minAge || 18);
+      const maxAge = Number(elig.maxAge || 32);
+      if (calcAge < minAge || calcAge > maxAge) return false;
+    }
+
+    if (calcEducation && calcEducation !== 'any' && calcEducation !== 'all') {
+      if (!matchesEducationFilter(job, calcEducation)) return false;
+    }
+
+    return true;
+  });
+};
+
 export const jobService = {
   getAllJobs: async (filters: IJobQueryFilters) => {
     const { page, limit, skip } = parsePaginationStrict(filters.page, filters.limit);
