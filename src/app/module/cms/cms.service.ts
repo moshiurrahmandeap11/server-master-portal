@@ -46,6 +46,35 @@ export function buildDefaultHomeSections() {
 }
 
 export const cmsService = {
+  ensureDefaultHomePage: async () => {
+    const existing = await prisma.pageRecord.findFirst({
+      where: {
+        OR: [{ id: 'home' }, { slug: 'home' }, { slug: '/home' }],
+      },
+    });
+    if (existing) return existing;
+
+    try {
+      return await prisma.pageRecord.create({
+        data: {
+          id: 'home',
+          slug: 'home',
+          title: 'হোম পেজ (Home)',
+          metaTitle: 'চাকরি সেবা • চাকরির খবর ও আবেদন পোর্টাল',
+          metaDescription: 'বাংলাদেশের সকল সরকারি, ব্যাংক ও বেসরকারি চাকরির সর্বশেষ বিজ্ঞপ্তি, আবেদন প্রক্রিয়া ও ক্যারিয়ার গাইড।',
+          status: 'published',
+          isSystemPage: true,
+          sections: buildDefaultHomeSections(),
+          publishedAt: new Date(),
+        },
+      });
+    } catch {
+      return await prisma.pageRecord.findFirst({
+        where: { OR: [{ id: 'home' }, { slug: 'home' }, { slug: '/home' }] },
+      });
+    }
+  },
+
   getPageBySlug: async (slug: string) => {
     const cleanSlug = slug.startsWith('/') ? slug : `/${slug}`;
     const page = await prisma.pageRecord.findFirst({
