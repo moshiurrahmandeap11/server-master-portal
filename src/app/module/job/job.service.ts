@@ -41,6 +41,7 @@ export const formatJobItem = (j: any) => {
     deadline: deadlineStr,
     deadlineFormatted: deadlineStr,
     circularPdfUrl: j.officialPdfUrl || j.sourceUrl || '',
+    officialLink: j.sourceUrl || j.officialLink || j.organizationRel?.websiteUrl || '',
     logo: j.bannerUrl || '',
   };
 };
