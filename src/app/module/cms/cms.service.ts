@@ -6,6 +6,45 @@ import { JobStatus } from '../../../generated/prisma';
 // Lightweight 60s in-memory cache for public aggregate stats to avoid repeated COUNT queries
 let publicStatsCache: { expiresAt: number; data: any } | null = null;
 
+const DEFAULT_HOME_HERO_ITEMS = [
+  { title: 'নির্ভরযোগ্য তথ্য', desc: 'সঠিকতার পূর্ণ নিশ্চয়তা' },
+  { title: 'দ্রুত আপডেট', desc: 'সর্বশেষ চাকরির খবর' },
+  { title: 'বিশেষজ্ঞ গাইড', desc: 'ক্যারিয়ার পরামর্শ' },
+  { title: 'সবার জন্য', desc: 'সমান সুযোগ' },
+];
+
+export function buildDefaultHomeSections() {
+  return [
+    {
+      id: 'hero-main',
+      type: 'hero',
+      title: 'চাকরির খবর',
+      subtitle: 'সরকারি ও বেসরকারি চাকরির সর্বশেষ বিজ্ঞপ্তি, আবেদন প্রক্রিয়া ও ক্যারিয়ার গাইড।',
+      isVisible: true,
+      content: {
+        titleLine2Prefix: 'জানুন',
+        titleHighlight: 'সবার আগে',
+        ctaText: 'চাকরির বিজ্ঞপ্তি দেখুন',
+        ctaUrl: '#circulars-section',
+        secondaryCtaText: 'ভিডিও দেখুন',
+        secondaryCtaUrl: 'https://www.youtube.com/watch?v=lu72YfaDU1o',
+        videoUrl: 'https://www.youtube.com/watch?v=lu72YfaDU1o',
+        imageUrl: '/images/hero-bg.jpg',
+        items: DEFAULT_HOME_HERO_ITEMS,
+      },
+      style: {
+        backgroundColor: '#021b14',
+        textColor: '#ffffff',
+        titleFontSize: '5xl',
+        subtitleFontSize: 'lg',
+        fontWeight: 'black',
+        textAlign: 'left',
+        paddingY: 'lg',
+      },
+    },
+  ];
+}
+
 export const cmsService = {
   getPageBySlug: async (slug: string) => {
     const cleanSlug = slug.startsWith('/') ? slug : `/${slug}`;
