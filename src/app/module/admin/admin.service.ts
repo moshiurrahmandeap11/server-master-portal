@@ -1492,6 +1492,10 @@ export const adminService = {
         allowed[k] = k === 'slug' ? String(data[k]).replace(/^\/+/, '') : data[k];
       }
     }
+    if (data.action === 'publish') {
+      allowed.status = 'published';
+      allowed.publishedAt = new Date();
+    }
     return await prisma.pageRecord.update({
       where: { id: existing.id },
       data: allowed,
