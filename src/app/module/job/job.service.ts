@@ -40,7 +40,8 @@ export const formatJobItem = (j: any) => {
     daysRemaining,
     deadline: deadlineStr,
     deadlineFormatted: deadlineStr,
-    circularPdfUrl: j.officialPdfUrl || j.sourceUrl || '',
+    circularPdfUrl: j.officialPdfUrl || (j.sourceUrl && /\.pdf(\?|$)/i.test(j.sourceUrl) ? j.sourceUrl : ''),
+    circularImage: j.circularImage || (/\.(png|jpe?g|webp)(\?|$)/i.test(String(j.officialPdfUrl || '')) ? j.officialPdfUrl : (j.bannerUrl || '')),
     officialLink: j.sourceUrl || j.officialLink || j.organizationRel?.websiteUrl || '',
     logo: j.bannerUrl || '',
   };
