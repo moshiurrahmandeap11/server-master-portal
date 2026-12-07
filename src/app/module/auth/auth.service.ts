@@ -516,6 +516,9 @@ export const authService = {
         },
       });
     } else {
+      if (candidate.status !== UserStatus.ACTIVE) {
+        throw new AppError(status.FORBIDDEN, 'আপনার অ্যাকাউন্টটি বর্তমানে নিষ্ক্রিয় বা স্থগিত রয়েছে। সাপোর্টে যোগাযোগ করুন।');
+      }
       candidate = await prisma.candidate.update({
         where: { id: candidate.id },
         data: {
