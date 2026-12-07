@@ -270,7 +270,7 @@ router.get('/sms/status', (_req, res) => {
     status: process.env.SMS_API_KEY ? 'active' : 'not_configured',
   });
 });
-router.get('/email', async (_req, res) => {
+router.get('/email/status', (_req, res) => {
   return res.status(200).json({
     success: true,
     configured: Boolean(process.env.RESEND_API_KEY || (process.env.SMTP_HOST && process.env.SMTP_USER)),
