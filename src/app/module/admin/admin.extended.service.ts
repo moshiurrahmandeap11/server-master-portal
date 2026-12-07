@@ -231,6 +231,22 @@ export const adminExtendedService = {
         : TransactionStatus.PENDING;
 
     const updated = await prisma.$transaction(async (tx) => {
+      const txRow = await tx.walletTransaction.findUnique({ where: { id: trxId } });
+      if (!txRow) throw new AppError(status.NOT_FOUND, 'ট্রানজেকশন খুঁজে পাওয়া যায়নি।');
+
+      if (txRow.status !== targetStatus) {
+        const claimed = await tx.walletTransaction.updateMany({
+          where: { id: trxId, status: txRow.status },
+          data: {
+            status: targetStatus,
+            ...(note ? { description: `${txRow.description || ''} | ${note}` } : {}),
+          },
+        });
+        if (claimed.count === 0) {
+          throw new AppError(status.CONFLICT, 'ট্রানজেকশন স্ট্যাটাস ইতিমধ্যে পরিবর্তিত হয়েছে।');
+        }
+      }
+
       if (txRow.type === TransactionType.RECHARGE && txRow.status === TransactionStatus.PENDING && targetStatus === TransactionStatus.COMPLETED) {
         const amt = Number(txRow.amount);
         await tx.candidate.update({
