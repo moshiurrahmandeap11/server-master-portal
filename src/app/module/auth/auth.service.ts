@@ -657,20 +657,7 @@ export const authService = {
         throw new AppError(status.BAD_REQUEST, 'ওটিপি কোড প্রদান করুন।');
       }
 
-      const otpRecord = await prisma.verificationOtp.findFirst({
-        where: {
-          email: candidate.email,
-          otp: payload.otp.trim(),
-          type: OtpType.RESET_PASSWORD,
-          isUsed: false,
-          expiresAt: { gt: new Date() },
-        },
-        orderBy: { createdAt: 'desc' },
-      });
-
-      if (!otpRecord) {
-        throw new AppError(status.BAD_REQUEST, 'ভুল বা মেয়াদোত্তীর্ণ ওটিপি কোড।');
-      }
+      await verifyActiveOtp(candidate.email, payload.otp, OtpType.RESET_PASSWORD, false);
 
       return { success: true, message: 'ওটিপি ভেরিফিকেশন সফল হয়েছে।' };
     }
@@ -680,31 +667,16 @@ export const authService = {
         throw new AppError(status.BAD_REQUEST, 'ওটিপি কোড এবং নতুন পাসওয়ার্ড প্রদান করুন।');
       }
 
-      const otpRecord = await prisma.verificationOtp.findFirst({
-        where: {
-          email: candidate.email,
-          otp: payload.otp.trim(),
-          type: OtpType.RESET_PASSWORD,
-          isUsed: false,
-          expiresAt: { gt: new Date() },
-        },
-        orderBy: { createdAt: 'desc' },
-      });
-
-      if (!otpRecord) {
-        throw new AppError(status.BAD_REQUEST, 'ভুল বা মেয়াদোত্তীর্ণ ওটিপি কোড।');
-      }
-
-      await prisma.verificationOtp.update({
-        where: { id: otpRecord.id },
-        data: { isUsed: true },
-      });
+      await verifyActiveOtp(candidate.email, payload.otp, OtpType.RESET_PASSWORD, true);
 
       const newHash = await bcryptUtils.hashPassword(payload.newPassword);
       await prisma.candidate.update({
         where: { id: candidate.id },
         data: { passwordHash: newHash },
       });
+
+      // Invalidate all existing refresh sessions on password reset
+      await prisma.session.deleteMany({ where: { candidateId: candidate.id } });
 
       const tokenPayload = {
         candidateId: candidate.id,
