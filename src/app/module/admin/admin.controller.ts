@@ -514,8 +514,16 @@ export const adminController = {
     if (backupToken) {
       const verified = jwtUtils.verifyAccessToken(backupToken);
       if (verified.success && verified.data && verified.data.role === 'ADMIN') {
-        const freshAccess = jwtUtils.createAccessToken(verified.data);
-        const freshRefresh = jwtUtils.createRefreshToken({ candidateId: verified.data.candidateId }, '24h');
+        const { iat: _iat, exp: _exp, ...cleanPayload } = verified.data as any;
+        const freshAccess = jwtUtils.createAccessToken(cleanPayload);
+        const freshRefresh = jwtUtils.createRefreshToken({ candidateId: cleanPayload.candidateId }, '24h');
+        await prisma.session.create({
+          data: {
+            candidateId: cleanPayload.candidateId,
+            refreshToken: freshRefresh,
+            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+          },
+        });
         CookieUtils.setAuthCookies(res, freshAccess, freshRefresh, false);
         res.clearCookie('cs_admin_backup_token', { path: '/' });
         if (env.COOKIE_DOMAIN) {
