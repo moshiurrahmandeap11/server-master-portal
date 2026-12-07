@@ -32823,8 +32823,18 @@ export namespace Prisma {
 
   export type AggregateVerificationOtp = {
     _count: VerificationOtpCountAggregateOutputType | null
+    _avg: VerificationOtpAvgAggregateOutputType | null
+    _sum: VerificationOtpSumAggregateOutputType | null
     _min: VerificationOtpMinAggregateOutputType | null
     _max: VerificationOtpMaxAggregateOutputType | null
+  }
+
+  export type VerificationOtpAvgAggregateOutputType = {
+    attempts: number | null
+  }
+
+  export type VerificationOtpSumAggregateOutputType = {
+    attempts: number | null
   }
 
   export type VerificationOtpMinAggregateOutputType = {
@@ -32835,6 +32845,7 @@ export namespace Prisma {
     candidateId: string | null
     expiresAt: Date | null
     isUsed: boolean | null
+    attempts: number | null
     createdAt: Date | null
     updatedAt: Date | null
   }
@@ -32847,6 +32858,7 @@ export namespace Prisma {
     candidateId: string | null
     expiresAt: Date | null
     isUsed: boolean | null
+    attempts: number | null
     createdAt: Date | null
     updatedAt: Date | null
   }
@@ -32859,11 +32871,20 @@ export namespace Prisma {
     candidateId: number
     expiresAt: number
     isUsed: number
+    attempts: number
     createdAt: number
     updatedAt: number
     _all: number
   }
 
+
+  export type VerificationOtpAvgAggregateInputType = {
+    attempts?: true
+  }
+
+  export type VerificationOtpSumAggregateInputType = {
+    attempts?: true
+  }
 
   export type VerificationOtpMinAggregateInputType = {
     id?: true
@@ -32873,6 +32894,7 @@ export namespace Prisma {
     candidateId?: true
     expiresAt?: true
     isUsed?: true
+    attempts?: true
     createdAt?: true
     updatedAt?: true
   }
@@ -32885,6 +32907,7 @@ export namespace Prisma {
     candidateId?: true
     expiresAt?: true
     isUsed?: true
+    attempts?: true
     createdAt?: true
     updatedAt?: true
   }
@@ -32897,6 +32920,7 @@ export namespace Prisma {
     candidateId?: true
     expiresAt?: true
     isUsed?: true
+    attempts?: true
     createdAt?: true
     updatedAt?: true
     _all?: true
@@ -32940,6 +32964,18 @@ export namespace Prisma {
     /**
      * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
      * 
+     * Select which fields to average
+    **/
+    _avg?: VerificationOtpAvgAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
+     * Select which fields to sum
+    **/
+    _sum?: VerificationOtpSumAggregateInputType
+    /**
+     * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+     * 
      * Select which fields to find the minimum value
     **/
     _min?: VerificationOtpMinAggregateInputType
@@ -32970,6 +33006,8 @@ export namespace Prisma {
     take?: number
     skip?: number
     _count?: VerificationOtpCountAggregateInputType | true
+    _avg?: VerificationOtpAvgAggregateInputType
+    _sum?: VerificationOtpSumAggregateInputType
     _min?: VerificationOtpMinAggregateInputType
     _max?: VerificationOtpMaxAggregateInputType
   }
@@ -32982,9 +33020,12 @@ export namespace Prisma {
     candidateId: string | null
     expiresAt: Date
     isUsed: boolean
+    attempts: number
     createdAt: Date
     updatedAt: Date
     _count: VerificationOtpCountAggregateOutputType | null
+    _avg: VerificationOtpAvgAggregateOutputType | null
+    _sum: VerificationOtpSumAggregateOutputType | null
     _min: VerificationOtpMinAggregateOutputType | null
     _max: VerificationOtpMaxAggregateOutputType | null
   }
@@ -33011,6 +33052,7 @@ export namespace Prisma {
     candidateId?: boolean
     expiresAt?: boolean
     isUsed?: boolean
+    attempts?: boolean
     createdAt?: boolean
     updatedAt?: boolean
   }, ExtArgs["result"]["verificationOtp"]>
@@ -33023,6 +33065,7 @@ export namespace Prisma {
     candidateId?: boolean
     expiresAt?: boolean
     isUsed?: boolean
+    attempts?: boolean
     createdAt?: boolean
     updatedAt?: boolean
   }, ExtArgs["result"]["verificationOtp"]>
@@ -33035,6 +33078,7 @@ export namespace Prisma {
     candidateId?: boolean
     expiresAt?: boolean
     isUsed?: boolean
+    attempts?: boolean
     createdAt?: boolean
     updatedAt?: boolean
   }, ExtArgs["result"]["verificationOtp"]>
@@ -33047,11 +33091,12 @@ export namespace Prisma {
     candidateId?: boolean
     expiresAt?: boolean
     isUsed?: boolean
+    attempts?: boolean
     createdAt?: boolean
     updatedAt?: boolean
   }
 
-  export type VerificationOtpOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "email" | "otp" | "type" | "candidateId" | "expiresAt" | "isUsed" | "createdAt" | "updatedAt", ExtArgs["result"]["verificationOtp"]>
+  export type VerificationOtpOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "email" | "otp" | "type" | "candidateId" | "expiresAt" | "isUsed" | "attempts" | "createdAt" | "updatedAt", ExtArgs["result"]["verificationOtp"]>
 
   export type $VerificationOtpPayload<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     name: "VerificationOtp"
@@ -33064,6 +33109,7 @@ export namespace Prisma {
       candidateId: string | null
       expiresAt: Date
       isUsed: boolean
+      attempts: number
       createdAt: Date
       updatedAt: Date
     }, ExtArgs["result"]["verificationOtp"]>
@@ -33496,6 +33542,7 @@ export namespace Prisma {
     readonly candidateId: FieldRef<"VerificationOtp", 'String'>
     readonly expiresAt: FieldRef<"VerificationOtp", 'DateTime'>
     readonly isUsed: FieldRef<"VerificationOtp", 'Boolean'>
+    readonly attempts: FieldRef<"VerificationOtp", 'Int'>
     readonly createdAt: FieldRef<"VerificationOtp", 'DateTime'>
     readonly updatedAt: FieldRef<"VerificationOtp", 'DateTime'>
   }
@@ -64159,6 +64206,7 @@ export namespace Prisma {
     candidateId: 'candidateId',
     expiresAt: 'expiresAt',
     isUsed: 'isUsed',
+    attempts: 'attempts',
     createdAt: 'createdAt',
     updatedAt: 'updatedAt'
   };
@@ -66328,6 +66376,7 @@ export namespace Prisma {
   export type ApplicationRequestWhereUniqueInput = Prisma.AtLeast<{
     id?: string
     trackingNumber?: string
+    candidateId_jobId_positionIndex?: ApplicationRequestCandidateIdJobIdPositionIndexCompoundUniqueInput
     AND?: ApplicationRequestWhereInput | ApplicationRequestWhereInput[]
     OR?: ApplicationRequestWhereInput[]
     NOT?: ApplicationRequestWhereInput | ApplicationRequestWhereInput[]
@@ -66357,7 +66406,7 @@ export namespace Prisma {
     updatedAt?: DateTimeFilter<"ApplicationRequest"> | Date | string
     candidate?: XOR<CandidateScalarRelationFilter, CandidateWhereInput>
     job?: XOR<JobCircularScalarRelationFilter, JobCircularWhereInput>
-  }, "id" | "trackingNumber">
+  }, "id" | "trackingNumber" | "candidateId_jobId_positionIndex">
 
   export type ApplicationRequestOrderByWithAggregationInput = {
     id?: SortOrder
@@ -66979,6 +67028,7 @@ export namespace Prisma {
     candidateId?: StringNullableFilter<"VerificationOtp"> | string | null
     expiresAt?: DateTimeFilter<"VerificationOtp"> | Date | string
     isUsed?: BoolFilter<"VerificationOtp"> | boolean
+    attempts?: IntFilter<"VerificationOtp"> | number
     createdAt?: DateTimeFilter<"VerificationOtp"> | Date | string
     updatedAt?: DateTimeFilter<"VerificationOtp"> | Date | string
   }
@@ -66991,6 +67041,7 @@ export namespace Prisma {
     candidateId?: SortOrderInput | SortOrder
     expiresAt?: SortOrder
     isUsed?: SortOrder
+    attempts?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
   }
@@ -67006,6 +67057,7 @@ export namespace Prisma {
     candidateId?: StringNullableFilter<"VerificationOtp"> | string | null
     expiresAt?: DateTimeFilter<"VerificationOtp"> | Date | string
     isUsed?: BoolFilter<"VerificationOtp"> | boolean
+    attempts?: IntFilter<"VerificationOtp"> | number
     createdAt?: DateTimeFilter<"VerificationOtp"> | Date | string
     updatedAt?: DateTimeFilter<"VerificationOtp"> | Date | string
   }, "id">
@@ -67018,11 +67070,14 @@ export namespace Prisma {
     candidateId?: SortOrderInput | SortOrder
     expiresAt?: SortOrder
     isUsed?: SortOrder
+    attempts?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
     _count?: VerificationOtpCountOrderByAggregateInput
+    _avg?: VerificationOtpAvgOrderByAggregateInput
     _max?: VerificationOtpMaxOrderByAggregateInput
     _min?: VerificationOtpMinOrderByAggregateInput
+    _sum?: VerificationOtpSumOrderByAggregateInput
   }
 
   export type VerificationOtpScalarWhereWithAggregatesInput = {
@@ -67036,6 +67091,7 @@ export namespace Prisma {
     candidateId?: StringNullableWithAggregatesFilter<"VerificationOtp"> | string | null
     expiresAt?: DateTimeWithAggregatesFilter<"VerificationOtp"> | Date | string
     isUsed?: BoolWithAggregatesFilter<"VerificationOtp"> | boolean
+    attempts?: IntWithAggregatesFilter<"VerificationOtp"> | number
     createdAt?: DateTimeWithAggregatesFilter<"VerificationOtp"> | Date | string
     updatedAt?: DateTimeWithAggregatesFilter<"VerificationOtp"> | Date | string
   }
@@ -68954,6 +69010,7 @@ export namespace Prisma {
 
   export type WalletTransactionWhereUniqueInput = Prisma.AtLeast<{
     id?: string
+    trxId?: string
     AND?: WalletTransactionWhereInput | WalletTransactionWhereInput[]
     OR?: WalletTransactionWhereInput[]
     NOT?: WalletTransactionWhereInput | WalletTransactionWhereInput[]
@@ -68961,13 +69018,12 @@ export namespace Prisma {
     amount?: DecimalFilter<"WalletTransaction"> | Decimal | DecimalJsLike | number | string
     type?: EnumTransactionTypeFilter<"WalletTransaction"> | $Enums.TransactionType
     method?: StringFilter<"WalletTransaction"> | string
-    trxId?: StringNullableFilter<"WalletTransaction"> | string | null
     status?: EnumTransactionStatusFilter<"WalletTransaction"> | $Enums.TransactionStatus
     description?: StringNullableFilter<"WalletTransaction"> | string | null
     referenceId?: StringNullableFilter<"WalletTransaction"> | string | null
     createdAt?: DateTimeFilter<"WalletTransaction"> | Date | string
     candidate?: XOR<CandidateScalarRelationFilter, CandidateWhereInput>
-  }, "id">
+  }, "id" | "trxId">
 
   export type WalletTransactionOrderByWithAggregationInput = {
     id?: SortOrder
@@ -69130,6 +69186,7 @@ export namespace Prisma {
 
   export type CouponRedemptionWhereUniqueInput = Prisma.AtLeast<{
     id?: string
+    couponId_candidateId?: CouponRedemptionCouponIdCandidateIdCompoundUniqueInput
     AND?: CouponRedemptionWhereInput | CouponRedemptionWhereInput[]
     OR?: CouponRedemptionWhereInput[]
     NOT?: CouponRedemptionWhereInput | CouponRedemptionWhereInput[]
@@ -69139,7 +69196,7 @@ export namespace Prisma {
     createdAt?: DateTimeFilter<"CouponRedemption"> | Date | string
     coupon?: XOR<CouponScalarRelationFilter, CouponWhereInput>
     candidate?: XOR<CandidateScalarRelationFilter, CandidateWhereInput>
-  }, "id">
+  }, "id" | "couponId_candidateId">
 
   export type CouponRedemptionOrderByWithAggregationInput = {
     id?: SortOrder
@@ -71710,6 +71767,7 @@ export namespace Prisma {
     candidateId?: string | null
     expiresAt: Date | string
     isUsed?: boolean
+    attempts?: number
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -71722,6 +71780,7 @@ export namespace Prisma {
     candidateId?: string | null
     expiresAt: Date | string
     isUsed?: boolean
+    attempts?: number
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -71734,6 +71793,7 @@ export namespace Prisma {
     candidateId?: NullableStringFieldUpdateOperationsInput | string | null
     expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
     isUsed?: BoolFieldUpdateOperationsInput | boolean
+    attempts?: IntFieldUpdateOperationsInput | number
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -71746,6 +71806,7 @@ export namespace Prisma {
     candidateId?: NullableStringFieldUpdateOperationsInput | string | null
     expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
     isUsed?: BoolFieldUpdateOperationsInput | boolean
+    attempts?: IntFieldUpdateOperationsInput | number
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -71758,6 +71819,7 @@ export namespace Prisma {
     candidateId?: string | null
     expiresAt: Date | string
     isUsed?: boolean
+    attempts?: number
     createdAt?: Date | string
     updatedAt?: Date | string
   }
@@ -71770,6 +71832,7 @@ export namespace Prisma {
     candidateId?: NullableStringFieldUpdateOperationsInput | string | null
     expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
     isUsed?: BoolFieldUpdateOperationsInput | boolean
+    attempts?: IntFieldUpdateOperationsInput | number
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -71782,6 +71845,7 @@ export namespace Prisma {
     candidateId?: NullableStringFieldUpdateOperationsInput | string | null
     expiresAt?: DateTimeFieldUpdateOperationsInput | Date | string
     isUsed?: BoolFieldUpdateOperationsInput | boolean
+    attempts?: IntFieldUpdateOperationsInput | number
     createdAt?: DateTimeFieldUpdateOperationsInput | Date | string
     updatedAt?: DateTimeFieldUpdateOperationsInput | Date | string
   }
@@ -75430,6 +75494,12 @@ export namespace Prisma {
     not?: NestedDecimalNullableFilter<$PrismaModel> | Decimal | DecimalJsLike | number | string | null
   }
 
+  export type ApplicationRequestCandidateIdJobIdPositionIndexCompoundUniqueInput = {
+    candidateId: string
+    jobId: string
+    positionIndex: number
+  }
+
   export type ApplicationRequestCountOrderByAggregateInput = {
     id?: SortOrder
     candidateId?: SortOrder
@@ -75995,8 +76065,13 @@ export namespace Prisma {
     candidateId?: SortOrder
     expiresAt?: SortOrder
     isUsed?: SortOrder
+    attempts?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
+  }
+
+  export type VerificationOtpAvgOrderByAggregateInput = {
+    attempts?: SortOrder
   }
 
   export type VerificationOtpMaxOrderByAggregateInput = {
@@ -76007,6 +76082,7 @@ export namespace Prisma {
     candidateId?: SortOrder
     expiresAt?: SortOrder
     isUsed?: SortOrder
+    attempts?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
   }
@@ -76019,8 +76095,13 @@ export namespace Prisma {
     candidateId?: SortOrder
     expiresAt?: SortOrder
     isUsed?: SortOrder
+    attempts?: SortOrder
     createdAt?: SortOrder
     updatedAt?: SortOrder
+  }
+
+  export type VerificationOtpSumOrderByAggregateInput = {
+    attempts?: SortOrder
   }
 
   export type EnumOtpTypeWithAggregatesFilter<$PrismaModel = never> = {
@@ -77435,6 +77516,11 @@ export namespace Prisma {
   export type CouponScalarRelationFilter = {
     is?: CouponWhereInput
     isNot?: CouponWhereInput
+  }
+
+  export type CouponRedemptionCouponIdCandidateIdCompoundUniqueInput = {
+    couponId: string
+    candidateId: string
   }
 
   export type CouponRedemptionCountOrderByAggregateInput = {
