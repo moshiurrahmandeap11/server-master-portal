@@ -389,6 +389,10 @@ export const authService = {
     }
 
     const candidate = session.candidate;
+    if (candidate.status !== UserStatus.ACTIVE) {
+      await prisma.session.delete({ where: { id: session.id } }).catch(() => {});
+      throw new AppError(status.FORBIDDEN, 'আপনার অ্যাকাউন্টটি বর্তমানে নিষ্ক্রিয় বা স্থগিত রয়েছে। সাপোর্টে যোগাযোগ করুন।');
+    }
     const tokenPayload = {
       candidateId: candidate.id,
       email: candidate.email,
