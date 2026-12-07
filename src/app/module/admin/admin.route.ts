@@ -260,7 +260,7 @@ router.get('/sms', catchAsync(async (_req, res) => {
     gatewayConfigured: Boolean(process.env.SMS_API_KEY),
     totalNotifications,
   });
-});
+}));
 router.get('/email', adminExtendedController.getNotificationDeliveries);
 router.get('/sms/status', async (_req, res) => {
   return res.status(200).json({
