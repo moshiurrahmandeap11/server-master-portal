@@ -320,6 +320,69 @@ export const adminExtendedController = {
     return res.status(201).json({ success: true, item, data: item });
   }),
 
+  unpublishJob: catchAsync(async (req: Request, res: Response) => {
+    const jobId = req.body?.jobId;
+    if (!jobId) return res.status(400).json({ success: false, error: 'jobId আবশ্যক।' });
+    const job = await prisma.jobCircular.update({
+      where: { id: jobId },
+      data: { status: 'DRAFT' },
+    });
+    await recordAdminAudit('UNPUBLISH_JOB', 'JobCircular', jobId, { reason: req.body?.reason });
+    return res.status(200).json({ success: true, job });
+  }),
+
+  archiveJob: catchAsync(async (req: Request, res: Response) => {
+    const jobId = req.body?.jobId;
+    if (!jobId) return res.status(400).json({ success: false, error: 'jobId আবশ্যক।' });
+    const job = await prisma.jobCircular.update({
+      where: { id: jobId },
+      data: { status: 'ARCHIVED' },
+    });
+    await recordAdminAudit('ARCHIVE_JOB', 'JobCircular', jobId);
+    return res.status(200).json({ success: true, job });
+  }),
+
+  restoreJob: catchAsync(async (req: Request, res: Response) => {
+    const jobId = req.body?.jobId;
+    if (!jobId) return res.status(400).json({ success: false, error: 'jobId আবশ্যক।' });
+    const job = await prisma.jobCircular.update({
+      where: { id: jobId },
+      data: { status: 'PUBLISHED' },
+    });
+    await recordAdminAudit('RESTORE_JOB', 'JobCircular', jobId);
+    return res.status(200).json({ success: true, job });
+  }),
+
+  cancelScheduledPublishing: catchAsync(async (req: Request, res: Response) => {
+    const queueId = req.body?.queueId;
+    if (!queueId) return res.status(400).json({ success: false, error: 'queueId আবশ্যক।' });
+    const item = await prisma.publishingQueueItem.update({
+      where: { id: queueId },
+      data: { status: 'cancelled' },
+    });
+    return res.status(200).json({ success: true, item });
+  }),
+
+  retryScheduledPublishing: catchAsync(async (req: Request, res: Response) => {
+    const queueId = req.body?.queueId;
+    if (!queueId) return res.status(400).json({ success: false, error: 'queueId আবশ্যক।' });
+    const item = await prisma.publishingQueueItem.update({
+      where: { id: queueId },
+      data: { status: 'published', publishedAt: new Date() },
+    });
+    return res.status(200).json({ success: true, item });
+  }),
+
+  getPublishingHistory: catchAsync(async (req: Request, res: Response) => {
+    const jobId = req.params.jobId;
+    const auditLogs = await prisma.adminAuditLog.findMany({
+      where: { targetId: jobId },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
+    return res.status(200).json({ success: true, snapshots: [], auditLogs });
+  }),
+
   manageRedirects: catchAsync(async (req: Request, res: Response) => {
     if (req.method === 'DELETE') {
       const id = (req.params.id || req.query.id || req.body?.id) as string;
