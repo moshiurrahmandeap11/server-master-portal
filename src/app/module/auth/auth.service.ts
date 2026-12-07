@@ -584,6 +584,9 @@ export const authService = {
       data: { passwordHash: newHash },
     });
 
+    // Invalidate all existing refresh sessions on password change
+    await prisma.session.deleteMany({ where: { candidateId: candidate.id } });
+
     const tokenPayload = {
       candidateId: candidate.id,
       email: candidate.email,
