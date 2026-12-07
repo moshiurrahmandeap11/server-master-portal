@@ -262,7 +262,7 @@ router.get('/sms', catchAsync(async (_req, res) => {
   });
 }));
 router.get('/email', adminExtendedController.getNotificationDeliveries);
-router.get('/sms/status', async (_req, res) => {
+router.get('/sms/status', (_req, res) => {
   return res.status(200).json({
     success: true,
     provider: process.env.SMS_PROVIDER || 'none',
