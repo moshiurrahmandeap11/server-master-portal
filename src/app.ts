@@ -9,6 +9,7 @@ import { IndexRoutes } from './app/routes';
 import { globalErrorHandler } from './app/middleware/globalErrorHandler';
 import { notFound } from './app/middleware/notFound';
 import { checkAuth } from './app/middleware/checkAuth';
+import { catchAsync } from './app/shared/catchAsync';
 import { prisma } from './app/lib/prisma';
 import { UserRole } from './generated/prisma';
 import { getSignedR2DownloadUrl } from './app/utils/r2Storage';
