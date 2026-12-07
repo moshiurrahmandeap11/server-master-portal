@@ -295,16 +295,16 @@ router.get('/news', catchAsync(async (_req, res) => {
   const { cmsService } = await import('../cms/cms.service');
   const posts = await cmsService.getContentPosts('news');
   return res.status(200).json({ success: true, posts, data: posts });
-});
-router.get('/blogs', async (_req, res) => {
+}));
+router.get('/blogs', catchAsync(async (_req, res) => {
   const { cmsService } = await import('../cms/cms.service');
   const posts = await cmsService.getContentPosts('blog');
   return res.status(200).json({ success: true, posts, data: posts });
-});
-router.get('/guides', async (_req, res) => {
+}));
+router.get('/guides', catchAsync(async (_req, res) => {
   const { cmsService } = await import('../cms/cms.service');
   const posts = await cmsService.getContentPosts('guide');
   return res.status(200).json({ success: true, posts, data: posts });
-});
+}));
 
 export const adminRoutes = router;
