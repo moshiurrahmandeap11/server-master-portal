@@ -8,8 +8,7 @@ interface Bucket {
 const buckets = new Map<string, Bucket>();
 
 function getClientIp(req: Request): string {
-  const fwd = (req.headers['x-forwarded-for'] as string) || '';
-  return (fwd.split(',')[0] || req.ip || req.socket?.remoteAddress || 'unknown').trim();
+  return (req.ip || req.socket?.remoteAddress || 'unknown').trim();
 }
 
 /**
