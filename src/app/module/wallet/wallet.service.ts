@@ -120,60 +120,68 @@ export const walletService = {
       throw new AppError(status.BAD_REQUEST, 'সঠিক পেমেন্ট ট্রানজেকশন আইডি (TrxID) প্রদান করুন।');
     }
 
-    const existingTrx = await prisma.walletTransaction.findFirst({
-      where: { trxId: cleanTrxId },
-      select: { id: true },
-    });
-    if (existingTrx) {
-      throw new AppError(status.CONFLICT, 'এই ট্রানজেকশন আইডি (TrxID) ইতিমধ্যে ব্যবহৃত হয়েছে।');
-    }
+    let result;
+    try {
+      result = await prisma.$transaction(async (tx) => {
+        const existingTrx = await tx.walletTransaction.findFirst({
+          where: { trxId: cleanTrxId },
+          select: { id: true },
+        });
+        if (existingTrx) {
+          throw new AppError(status.CONFLICT, 'এই ট্রানজেকশন আইডি (TrxID) ইতিমধ্যে ব্যবহৃত হয়েছে।');
+        }
 
-    const result = await prisma.$transaction(async (tx) => {
-      const candidate = await tx.candidate.findUnique({
-        where: { id: candidateId },
-        select: { walletBalance: true },
+        const candidate = await tx.candidate.findUnique({
+          where: { id: candidateId },
+          select: { walletBalance: true },
+        });
+        if (!candidate) {
+          throw new AppError(status.NOT_FOUND, 'প্রার্থী অ্যাকাউন্ট পাওয়া যায়নি।');
+        }
+
+        // Create PENDING recharge transaction — credited strictly upon admin verification!
+        const trxRecordId = `TRX-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+        const transaction = await tx.walletTransaction.create({
+          data: {
+            id: trxRecordId,
+            candidateId,
+            amount,
+            type: TransactionType.RECHARGE,
+            method,
+            trxId: cleanTrxId,
+            status: TransactionStatus.PENDING,
+            description: `${method} মাধ্যমে ৳${amount} ওয়ালেট রিচার্জ অনুরোধ (TrxID: ${cleanTrxId})। অ্যাডমিন ভেরিফিকেশন অপেক্ষমান।`,
+          },
+        });
+
+        await tx.notificationItem.create({
+          data: {
+            id: `NOTIF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+            candidateId,
+            title: 'ওয়ালেট রিচার্জ অনুরোধ গৃহীত',
+            message: `আপনার ${method} ৳${amount} রিচার্জ অনুরোধ (TrxID: ${cleanTrxId}) ভেরিফিকেশনের জন্য জমা হয়েছে।`,
+            type: 'info',
+            actionUrl: '/dashboard/wallet',
+          },
+        });
+
+        return {
+          transaction: {
+            ...transaction,
+            amount: Number(transaction.amount),
+            date: transaction.createdAt.toISOString(),
+            status: transaction.status.toLowerCase(),
+            type: transaction.type.toLowerCase(),
+          },
+          newBalance: Number(candidate.walletBalance),
+        };
       });
-      if (!candidate) {
-        throw new AppError(status.NOT_FOUND, 'প্রার্থী অ্যাকাউন্ট পাওয়া যায়নি।');
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
+        throw new AppError(status.CONFLICT, 'এই ট্রানজেকশন আইডি (TrxID) ইতিমধ্যে ব্যবহৃত হয়েছে।');
       }
-
-      // Create PENDING recharge transaction — credited strictly upon admin verification!
-      const trxRecordId = `TRX-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-      const transaction = await tx.walletTransaction.create({
-        data: {
-          id: trxRecordId,
-          candidateId,
-          amount,
-          type: TransactionType.RECHARGE,
-          method,
-          trxId: cleanTrxId,
-          status: TransactionStatus.PENDING,
-          description: `${method} মাধ্যমে ৳${amount} ওয়ালেট রিচার্জ অনুরোধ (TrxID: ${cleanTrxId})। অ্যাডমিন ভেরিফিকেশন অপেক্ষমান।`,
-        },
-      });
-
-      await tx.notificationItem.create({
-        data: {
-          id: `NOTIF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
-          candidateId,
-          title: 'ওয়ালেট রিচার্জ অনুরোধ গৃহীত',
-          message: `আপনার ${method} ৳${amount} রিচার্জ অনুরোধ (TrxID: ${cleanTrxId}) ভেরিফিকেশনের জন্য জমা হয়েছে।`,
-          type: 'info',
-          actionUrl: '/dashboard/wallet',
-        },
-      });
-
-      return {
-        transaction: {
-          ...transaction,
-          amount: Number(transaction.amount),
-          date: transaction.createdAt.toISOString(),
-          status: transaction.status.toLowerCase(),
-          type: transaction.type.toLowerCase(),
-        },
-        newBalance: Number(candidate.walletBalance),
-      };
-    });
+      throw err;
+    }
 
     return result;
   },
