@@ -467,6 +467,7 @@ exports.Prisma.VerificationOtpScalarFieldEnum = {
   candidateId: 'candidateId',
   expiresAt: 'expiresAt',
   isUsed: 'isUsed',
+  attempts: 'attempts',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 };
