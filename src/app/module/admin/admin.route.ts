@@ -3,6 +3,7 @@ import { adminController } from './admin.controller';
 import { adminExtendedController } from './admin.extended.controller';
 import { adminContentRouter } from './admin.content.controller';
 import { checkAuth } from '../../middleware/checkAuth';
+import { catchAsync } from '../../shared/catchAsync';
 import { UserRole } from '../../../generated/prisma';
 import { applicantCopyUpload, circularPdfUpload, mediaUpload } from '../../utils/upload';
 
