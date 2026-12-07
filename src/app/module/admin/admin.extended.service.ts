@@ -222,9 +222,6 @@ export const adminExtendedService = {
 
   // 3. Wallet Transaction Approval / Rejection
   updateWalletTransactionStatus: async (trxId: string, newStatusRaw: string, note?: string) => {
-    const txRow = await prisma.walletTransaction.findUnique({ where: { id: trxId } });
-    if (!txRow) throw new AppError(status.NOT_FOUND, 'ট্রানজেকশন খুঁজে পাওয়া যায়নি।');
-
     const upper = String(newStatusRaw || '').toUpperCase();
     const targetStatus: TransactionStatus =
       upper === 'COMPLETED' || upper === 'APPROVED'
