@@ -289,25 +289,7 @@ export const authService = {
 
   verifyEmailOtp: async (payload: IVerifyOtpPayload): Promise<IAuthResponse> => {
     const cleanEmail = payload.email.trim().toLowerCase();
-    const otpRecord = await prisma.verificationOtp.findFirst({
-      where: {
-        email: cleanEmail,
-        otp: payload.otp.trim(),
-        type: OtpType.VERIFY_EMAIL,
-        isUsed: false,
-        expiresAt: { gt: new Date() },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    if (!otpRecord) {
-      throw new AppError(status.BAD_REQUEST, 'ভুল বা মেয়াদোত্তীর্ণ ওটিপি কোড। পুনরায় ওটিপি পাঠান।');
-    }
-
-    await prisma.verificationOtp.update({
-      where: { id: otpRecord.id },
-      data: { isUsed: true },
-    });
+    await verifyActiveOtp(cleanEmail, payload.otp, OtpType.VERIFY_EMAIL, true);
 
     const candidate = await prisma.candidate.update({
       where: { email: cleanEmail },
