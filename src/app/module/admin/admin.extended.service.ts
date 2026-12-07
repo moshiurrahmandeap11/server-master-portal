@@ -181,6 +181,9 @@ export const adminExtendedService = {
 
     const walletDelta = Number(data.walletAdjustment ?? 0);
     const result = await prisma.$transaction(async (tx) => {
+      const existing = await tx.candidate.findUnique({ where: { id: candidateId } });
+      if (!existing) throw new AppError(status.NOT_FOUND, 'প্রার্থী খুঁজে পাওয়া যায়নি।');
+
       if (Number.isFinite(walletDelta) && walletDelta !== 0) {
         updateData.walletBalance = Math.max(0, Number(existing.walletBalance) + walletDelta);
         await tx.walletTransaction.create({
