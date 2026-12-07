@@ -237,7 +237,7 @@ router.get('/automation', adminExtendedController.getGovernanceOverview);
 router.get('/builder', adminController.getPages);
 router.get('/content-studio', adminController.getPages);
 router.get('/sections', adminController.getPages);
-router.get('/backups', async (_req, res) => {
+router.get('/backups', catchAsync(async (_req, res) => {
   const { prisma } = await import('../../lib/prisma');
   const [jobs, candidates, applications, categories] = await Promise.all([
     prisma.jobCircular.count(),
