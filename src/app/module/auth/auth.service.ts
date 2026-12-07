@@ -345,7 +345,7 @@ export const authService = {
       throw new AppError(status.NOT_FOUND, 'এই ইমেইলে কোনো অ্যাকাউন্ট পাওয়া যায়নি।');
     }
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = generateOtp();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
     await prisma.verificationOtp.create({
