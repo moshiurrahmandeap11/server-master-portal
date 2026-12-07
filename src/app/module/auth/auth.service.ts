@@ -477,7 +477,7 @@ export const authService = {
       throw new AppError(status.UNAUTHORIZED, 'গুগল সাইন-ইন টোকেন ভ্যালিডেশন ব্যর্থ হয়েছে।');
     }
 
-    const { email, name, picture, sub, aud } = payload;
+    const { email, name, picture, sub, aud, email_verified } = payload;
     if (!email) {
       throw new AppError(status.BAD_REQUEST, 'গুগল অ্যাকাউন্ট থেকে কোনো ইমেইল পাওয়া যায়নি।');
     }
