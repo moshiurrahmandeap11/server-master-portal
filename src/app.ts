@@ -63,7 +63,7 @@ app.use((req: Request, _res: Response, next) => {
 // Protected private uploads (candidate documents & applicant copies)
 const uploadsDir = env.CHAKRI_UPLOAD_DIR;
 
-const serveProtectedCandidateDoc = async (req: Request, res: Response) => {
+const serveProtectedCandidateDoc = catchAsync(async (req: Request, res: Response) => {
   const safeFile = path.basename(req.params.filename || '');
   if (!safeFile) return res.status(400).json({ success: false, message: 'Invalid file' });
   const isStaff = req.user?.role === UserRole.ADMIN || req.user?.role === UserRole.OPERATOR;
@@ -82,9 +82,9 @@ const serveProtectedCandidateDoc = async (req: Request, res: Response) => {
     return res.redirect(302, signedUrl);
   }
   return res.status(404).json({ success: false, message: 'ফাইল পাওয়া যায়নি।' });
-};
+});
 
-const serveProtectedApplicantCopy = async (req: Request, res: Response) => {
+const serveProtectedApplicantCopy = catchAsync(async (req: Request, res: Response) => {
   const safeFile = path.basename(req.params.filename || '');
   if (!safeFile) return res.status(400).json({ success: false, message: 'Invalid file' });
   const isStaff = req.user?.role === UserRole.ADMIN || req.user?.role === UserRole.OPERATOR;
@@ -107,7 +107,7 @@ const serveProtectedApplicantCopy = async (req: Request, res: Response) => {
   return res.sendFile(filePath, (err) => {
     if (err && !res.headersSent) res.status(404).json({ success: false, message: 'ফাইল পাওয়া যায়নি।' });
   });
-};
+});
 
 app.get('/uploads/candidate-documents/:filename', checkAuth(), serveProtectedCandidateDoc);
 app.get('/api/uploads/candidate-documents/:filename', checkAuth(), serveProtectedCandidateDoc);
