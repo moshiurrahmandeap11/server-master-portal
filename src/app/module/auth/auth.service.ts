@@ -631,7 +631,7 @@ export const authService = {
     }
 
     if (payload.action === 'request_otp' || payload.action === 'send_otp') {
-      const otp = Math.floor(100000 + Math.random() * 900000).toString();
+      const otp = generateOtp();
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
       await prisma.verificationOtp.create({
