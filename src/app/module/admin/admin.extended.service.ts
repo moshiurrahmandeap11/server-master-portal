@@ -168,9 +168,6 @@ export const adminExtendedService = {
   },
 
   updateCandidateByAdmin: async (candidateId: string, data: any) => {
-    const existing = await prisma.candidate.findUnique({ where: { id: candidateId } });
-    if (!existing) throw new AppError(status.NOT_FOUND, 'প্রার্থী খুঁজে পাওয়া যায়নি।');
-
     const updateData: any = {};
     for (const k of ['name', 'nameBn', 'phone', 'district', 'division', 'adminNote', 'isEmailVerified', 'isVerified', 'role', 'status']) {
       if (data[k] !== undefined) {
