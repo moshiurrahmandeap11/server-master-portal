@@ -481,6 +481,9 @@ export const authService = {
     if (!email) {
       throw new AppError(status.BAD_REQUEST, 'গুগল অ্যাকাউন্ট থেকে কোনো ইমেইল পাওয়া যায়নি।');
     }
+    if (email_verified !== true && email_verified !== 'true') {
+      throw new AppError(status.UNAUTHORIZED, 'গুগল অ্যাকাউন্টের ইমেইল ভেরিফাইড নয়।');
+    }
 
     const configuredClientId = env.GOOGLE_CLIENT_ID?.trim();
     if (configuredClientId && aud !== configuredClientId) {
