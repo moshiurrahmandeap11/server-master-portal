@@ -276,13 +276,7 @@ export const adminExtendedService = {
         });
       }
 
-      return await tx.walletTransaction.update({
-        where: { id: trxId },
-        data: {
-          status: targetStatus,
-          ...(note ? { description: `${txRow.description || ''} | ${note}` } : {}),
-        },
-      });
+      return await tx.walletTransaction.findUniqueOrThrow({ where: { id: trxId } });
     });
 
     await recordAdminAudit('UPDATE_WALLET_TRANSACTION', 'WalletTransaction', trxId, { targetStatus, note });
