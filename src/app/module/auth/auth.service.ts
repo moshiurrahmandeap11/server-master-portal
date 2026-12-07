@@ -230,7 +230,7 @@ export const authService = {
     }
 
     if (!candidate.isEmailVerified) {
-      const otp = Math.floor(100000 + Math.random() * 900000).toString();
+      const otp = generateOtp();
       await prisma.verificationOtp.create({
         data: {
           email: candidate.email,
