@@ -282,8 +282,8 @@ router.get('/redirects', catchAsync(async (_req, res) => {
   const settings = await prisma.platformSettings.findUnique({ where: { id: 'default' } });
   const seo = (settings?.seoDefaults as any) || {};
   return res.status(200).json({ success: true, redirects: seo.redirects || [], data: seo.redirects || [] });
-});
-router.get('/referrals', async (_req, res) => {
+}));
+router.get('/referrals', catchAsync(async (_req, res) => {
   const { prisma } = await import('../../lib/prisma');
   const [coupons, raffles] = await Promise.all([
     prisma.coupon.findMany({ take: 20, orderBy: { createdAt: 'desc' } }),
