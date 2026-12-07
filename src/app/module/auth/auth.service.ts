@@ -17,6 +17,52 @@ const timingSafeMatch = (provided: string, expected?: string): boolean => {
   return crypto.timingSafeEqual(a, b);
 };
 
+const generateOtp = (): string => crypto.randomInt(100000, 1000000).toString();
+
+const MAX_OTP_ATTEMPTS = 5;
+
+const verifyActiveOtp = async (email: string, providedOtp: string, type: OtpType, markUsed: boolean) => {
+  const latestOtp = await prisma.verificationOtp.findFirst({
+    where: {
+      email,
+      type,
+      isUsed: false,
+      expiresAt: { gt: new Date() },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  if (!latestOtp) {
+    throw new AppError(status.BAD_REQUEST, 'ভুল বা মেয়াদোত্তীর্ণ ওটিপি কোড। পুনরায় ওটিপি পাঠান।');
+  }
+
+  if (latestOtp.attempts >= MAX_OTP_ATTEMPTS) {
+    await prisma.verificationOtp.update({ where: { id: latestOtp.id }, data: { isUsed: true } });
+    throw new AppError(status.TOO_MANY_REQUESTS, 'অতিরিক্ত ভুল ওটিপি চেষ্টার কারণে কোডটি বাতিল হয়েছে। অনুগ্রহ করে নতুন ওটিপি পাঠান।');
+  }
+
+  if (latestOtp.otp !== providedOtp.trim()) {
+    const nextAttempts = latestOtp.attempts + 1;
+    await prisma.verificationOtp.update({
+      where: { id: latestOtp.id },
+      data: {
+        attempts: nextAttempts,
+        ...(nextAttempts >= MAX_OTP_ATTEMPTS ? { isUsed: true } : {}),
+      },
+    });
+    throw new AppError(status.BAD_REQUEST, 'ভুল বা মেয়াদোত্তীর্ণ ওটিপি কোড।');
+  }
+
+  if (markUsed) {
+    await prisma.verificationOtp.update({
+      where: { id: latestOtp.id },
+      data: { isUsed: true },
+    });
+  }
+
+  return latestOtp;
+};
+
 // In-memory grace period map for rotated tokens (60s buffer to absorb concurrent pipeline/middleware requests)
 const rotatedTokensGraceMap = new Map<string, {
   accessToken: string;
