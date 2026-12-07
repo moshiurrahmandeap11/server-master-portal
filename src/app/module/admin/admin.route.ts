@@ -251,8 +251,8 @@ router.get('/backups', catchAsync(async (_req, res) => {
     counts: { jobs, candidates, applications, categories },
     lastCheckedAt: new Date().toISOString(),
   });
-});
-router.get('/sms', async (_req, res) => {
+}));
+router.get('/sms', catchAsync(async (_req, res) => {
   const { prisma } = await import('../../lib/prisma');
   const totalNotifications = await prisma.notificationItem.count();
   return res.status(200).json({
