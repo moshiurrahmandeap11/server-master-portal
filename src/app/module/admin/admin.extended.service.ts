@@ -193,7 +193,7 @@ export const adminExtendedService = {
             amount: Math.abs(walletDelta),
             type: TransactionType.ADJUSTMENT,
             method: 'admin_adjustment',
-            trxId: `ADJ-${Date.now()}`,
+            trxId: `ADJ-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
             status: TransactionStatus.COMPLETED,
             description: data.walletNote || `অ্যাডমিন কর্তৃক ওয়ালেট সমন্বয় (${walletDelta > 0 ? '+' : ''}৳${walletDelta})`,
           },
