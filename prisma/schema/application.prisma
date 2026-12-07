@@ -28,6 +28,7 @@ model ApplicationRequest {
   submittedAt          DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
 
+  @@unique([candidateId, jobId, positionIndex])
   @@map("application_requests")
 }
 
