@@ -3,6 +3,7 @@ import { authRoutes } from '../module/auth/auth.route';
 import { authController } from '../module/auth/auth.controller';
 import { authValidation } from '../module/auth/auth.validation';
 import { validateRequest } from '../middleware/validateRequest';
+import { authRateLimiter } from '../middleware/rateLimiter';
 import { candidateRoutes } from '../module/candidate/candidate.route';
 import { candidateController } from '../module/candidate/candidate.controller';
 import { checkAuth } from '../middleware/checkAuth';
@@ -22,7 +23,7 @@ import { utilityRoutes } from '../module/job/utility.route';
 const router = Router();
 
 router.use('/auth', authRoutes);
-router.post('/reset-password', validateRequest(authValidation.forgotPassword), authController.forgotPassword);
+router.post('/reset-password', authRateLimiter, validateRequest(authValidation.forgotPassword), authController.forgotPassword);
 router.post('/social/google', validateRequest(authValidation.googleSignIn), authController.googleSignIn);
 router.use('/candidate', candidateRoutes);
 router.use('/profile', candidateRoutes);
