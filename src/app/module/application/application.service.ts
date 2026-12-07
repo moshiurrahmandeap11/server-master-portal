@@ -29,19 +29,6 @@ export const applicationService = {
     const selectedPos = positionsArr[positionIndex] || positionsArr[0];
     const postName = payload.postName || payload.positionName || selectedPos?.title || 'অফিসার';
 
-    // Check duplicate application for the same job and position
-    const existing = await prisma.applicationRequest.findFirst({
-      where: {
-        candidateId,
-        jobId: payload.jobId,
-        positionIndex,
-      },
-    });
-
-    if (existing) {
-      throw new AppError(status.CONFLICT, 'আপনি ইতিমধ্যে এই পদে আবেদন করেছেন।');
-    }
-
     const isWalletPayment = (payload.paymentMethod || '').toLowerCase() === 'wallet';
     const useWalletSplit = Boolean(payload.useWalletSplit);
 
@@ -56,97 +43,121 @@ export const applicationService = {
     const applicationId = `APP-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
     // Execute atomic financial + application transaction
-    const result = await prisma.$transaction(async (tx) => {
-      let discount = 0;
-      let appliedCouponId: string | null = null;
-
-      if (payload.couponCode) {
-        const coupon = await tx.coupon.findUnique({
-          where: { code: payload.couponCode.trim().toUpperCase() },
-        });
-
-        if (!coupon || coupon.status !== 'ACTIVE') {
-          throw new AppError(status.BAD_REQUEST, 'অবৈধ বা মেয়াদোত্তীর্ণ কুপন কোড।');
-        }
-        if (coupon.expiresAt && coupon.expiresAt < new Date()) {
-          throw new AppError(status.BAD_REQUEST, 'কুপনটির মেয়াদ শেষ হয়ে গেছে।');
-        }
-        if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) {
-          throw new AppError(status.BAD_REQUEST, 'কুপনটির ব্যবহারের সীমা শেষ।');
-        }
-        const priorRedemption = await tx.couponRedemption.findFirst({
-          where: { couponId: coupon.id, candidateId },
-        });
-        if (priorRedemption) {
-          throw new AppError(status.BAD_REQUEST, 'আপনি ইতিমধ্যে এই কুপনটি ব্যবহার করেছেন।');
-        }
-        if (coupon.minSpend && govtFee + originalServiceFee < Number(coupon.minSpend)) {
-          throw new AppError(status.BAD_REQUEST, `এই কুপনের জন্য ন্যূনতম খরচ ৳${Number(coupon.minSpend)}।`);
-        }
-
-        const rawVal = Number(coupon.discountValue);
-        let computed = coupon.discountType === DiscountType.PERCENTAGE
-          ? Math.round((originalServiceFee * rawVal) / 100)
-          : rawVal;
-        if (coupon.maxDiscount && Number(coupon.maxDiscount) > 0) {
-          computed = Math.min(computed, Number(coupon.maxDiscount));
-        }
-        discount = Math.max(0, Math.min(originalServiceFee, computed));
-        appliedCouponId = coupon.id;
-      }
-
-      const finalServiceFee = Math.max(0, originalServiceFee - discount);
-      const totalAmount = govtFee + finalServiceFee;
-
-      const candidate = await tx.candidate.findUnique({
-        where: { id: candidateId },
-        select: { id: true, walletBalance: true },
-      });
-      if (!candidate) {
-        throw new AppError(status.NOT_FOUND, 'প্রার্থী অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।');
-      }
-
-      const currentBalance = Number(candidate.walletBalance || 0);
-      let walletDeducted = 0;
-
-      if (isWalletPayment) {
-        if (currentBalance < totalAmount) {
-          throw new AppError(
-            status.PAYMENT_REQUIRED,
-            `অপর্যাপ্ত ওয়ালেট ব্যালেন্স! প্রয়োজন: ৳${totalAmount}, বর্তমান ব্যালেন্স: ৳${currentBalance}। ওয়ালেট রিচার্জ করুন।`
-          );
-        }
-        walletDeducted = totalAmount;
-      } else if (useWalletSplit && currentBalance > 0 && totalAmount > 0) {
-        walletDeducted = Math.min(currentBalance, totalAmount);
-      }
-
-      if (walletDeducted > 0) {
-        const deducted = await tx.candidate.updateMany({
+    let result;
+    try {
+      result = await prisma.$transaction(async (tx) => {
+        // Check duplicate application atomically inside the transaction
+        const existing = await tx.applicationRequest.findFirst({
           where: {
-            id: candidateId,
-            walletBalance: { gte: walletDeducted },
-          },
-          data: { walletBalance: { decrement: walletDeducted } },
-        });
-        if (deducted.count === 0) {
-          throw new AppError(status.PAYMENT_REQUIRED, 'অপর্যাপ্ত ওয়ালেট ব্যালেন্স। অনুগ্রহ করে রিচার্জ করে পুনরায় চেষ্টা করুন।');
-        }
-      }
-
-      if (appliedCouponId) {
-        await tx.coupon.update({
-          where: { id: appliedCouponId },
-          data: { usedCount: { increment: 1 } },
-        });
-        await tx.couponRedemption.create({
-          data: {
-            couponId: appliedCouponId,
             candidateId,
-            discountApplied: discount,
+            jobId: payload.jobId,
+            positionIndex,
           },
         });
-      }
+
+        if (existing) {
+          throw new AppError(status.CONFLICT, 'আপনি ইতিমধ্যে এই পদে আবেদন করেছেন।');
+        }
+
+        let discount = 0;
+        let appliedCouponId: string | null = null;
+        let appliedCouponLimit: number | null = null;
+
+        if (payload.couponCode) {
+          const coupon = await tx.coupon.findUnique({
+            where: { code: payload.couponCode.trim().toUpperCase() },
+          });
+
+          if (!coupon || coupon.status !== 'ACTIVE') {
+            throw new AppError(status.BAD_REQUEST, 'অবৈধ বা মেয়াদোত্তীর্ণ কুপন কোড।');
+          }
+          if (coupon.expiresAt && coupon.expiresAt < new Date()) {
+            throw new AppError(status.BAD_REQUEST, 'কুপনটির মেয়াদ শেষ হয়ে গেছে।');
+          }
+          if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) {
+            throw new AppError(status.BAD_REQUEST, 'কুপনটির ব্যবহারের সীমা শেষ।');
+          }
+          const priorRedemption = await tx.couponRedemption.findFirst({
+            where: { couponId: coupon.id, candidateId },
+          });
+          if (priorRedemption) {
+            throw new AppError(status.BAD_REQUEST, 'আপনি ইতিমধ্যে এই কুপনটি ব্যবহার করেছেন।');
+          }
+          if (coupon.minSpend && govtFee + originalServiceFee < Number(coupon.minSpend)) {
+            throw new AppError(status.BAD_REQUEST, `এই কুপনের জন্য ন্যূনতম খরচ ৳${Number(coupon.minSpend)}।`);
+          }
+
+          const rawVal = Number(coupon.discountValue);
+          let computed = coupon.discountType === DiscountType.PERCENTAGE
+            ? Math.round((originalServiceFee * rawVal) / 100)
+            : rawVal;
+          if (coupon.maxDiscount && Number(coupon.maxDiscount) > 0) {
+            computed = Math.min(computed, Number(coupon.maxDiscount));
+          }
+          discount = Math.max(0, Math.min(originalServiceFee, computed));
+          appliedCouponId = coupon.id;
+          appliedCouponLimit = coupon.usageLimit;
+        }
+
+        const finalServiceFee = Math.max(0, originalServiceFee - discount);
+        const totalAmount = govtFee + finalServiceFee;
+
+        const candidate = await tx.candidate.findUnique({
+          where: { id: candidateId },
+          select: { id: true, walletBalance: true },
+        });
+        if (!candidate) {
+          throw new AppError(status.NOT_FOUND, 'প্রার্থী অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।');
+        }
+
+        const currentBalance = Number(candidate.walletBalance || 0);
+        let walletDeducted = 0;
+
+        if (isWalletPayment) {
+          if (currentBalance < totalAmount) {
+            throw new AppError(
+              status.PAYMENT_REQUIRED,
+              `অপর্যাপ্ত ওয়ালেট ব্যালেন্স! প্রয়োজন: ৳${totalAmount}, বর্তমান ব্যালেন্স: ৳${currentBalance}। ওয়ালেট রিচার্জ করুন।`
+            );
+          }
+          walletDeducted = totalAmount;
+        } else if (useWalletSplit && currentBalance > 0 && totalAmount > 0) {
+          walletDeducted = Math.min(currentBalance, totalAmount);
+        }
+
+        if (walletDeducted > 0) {
+          const deducted = await tx.candidate.updateMany({
+            where: {
+              id: candidateId,
+              walletBalance: { gte: walletDeducted },
+            },
+            data: { walletBalance: { decrement: walletDeducted } },
+          });
+          if (deducted.count === 0) {
+            throw new AppError(status.PAYMENT_REQUIRED, 'অপর্যাপ্ত ওয়ালেট ব্যালেন্স। অনুগ্রহ করে রিচার্জ করে পুনরায় চেষ্টা করুন।');
+          }
+        }
+
+        if (appliedCouponId) {
+          const couponUpdated = await tx.coupon.updateMany({
+            where: {
+              id: appliedCouponId,
+              status: 'ACTIVE',
+              ...(appliedCouponLimit ? { usedCount: { lt: appliedCouponLimit } } : {}),
+            },
+            data: { usedCount: { increment: 1 } },
+          });
+          if (couponUpdated.count === 0) {
+            throw new AppError(status.BAD_REQUEST, 'কুপনটির ব্যবহারের সীমা শেষ।');
+          }
+          await tx.couponRedemption.create({
+            data: {
+              couponId: appliedCouponId,
+              candidateId,
+              discountApplied: discount,
+            },
+          });
+        }
 
       const mobileDue = Math.max(0, totalAmount - walletDeducted);
       const isFullyPaidByWallet = isWalletPayment || mobileDue === 0;
@@ -229,6 +240,19 @@ export const applicationService = {
 
       return { application, totalAmount };
     });
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
+        const target = Array.isArray(err?.meta?.target) ? err.meta.target.join(',') : String(err?.meta?.target || '');
+        if (target.includes('coupon')) {
+          throw new AppError(status.BAD_REQUEST, 'আপনি ইতিমধ্যে এই কুপনটি ব্যবহার করেছেন।');
+        }
+        if (target.includes('trxId')) {
+          throw new AppError(status.CONFLICT, 'এই ট্রানজেকশন আইডি (TrxID) ইতিমধ্যে ব্যবহৃত হয়েছে।');
+        }
+        throw new AppError(status.CONFLICT, 'আপনি ইতিমধ্যে এই পদে আবেদন করেছেন।');
+      }
+      throw err;
+    }
 
     // Fire-and-forget email receipt if candidate has an email
     prisma.candidate
