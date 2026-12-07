@@ -290,8 +290,8 @@ router.get('/referrals', catchAsync(async (_req, res) => {
     prisma.raffleCampaign.findMany({ take: 20, orderBy: { createdAt: 'desc' } }),
   ]);
   return res.status(200).json({ success: true, coupons, raffles, data: coupons });
-});
-router.get('/news', async (_req, res) => {
+}));
+router.get('/news', catchAsync(async (_req, res) => {
   const { cmsService } = await import('../cms/cms.service');
   const posts = await cmsService.getContentPosts('news');
   return res.status(200).json({ success: true, posts, data: posts });
