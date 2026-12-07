@@ -444,6 +444,13 @@ export const adminController = {
     const candidateId = req.body?.candidateId || req.params.candidateId;
     const candidate = await adminService.getCandidateById(candidateId);
 
+    if (req.user?.role !== 'ADMIN' && candidate.role === 'ADMIN') {
+      return res.status(403).json({
+        success: false,
+        message: 'অপারেটর অ্যাডমিন অ্যাকাউন্ট ইমপারসোনেট করতে পারবেন না।',
+      });
+    }
+
     // Preserve current admin token so returning to /admin does not require PIN re-login
     const currentAdminToken =
       CookieUtils.getCookie(req, 'accessToken') ||
