@@ -277,7 +277,7 @@ router.get('/email/status', (_req, res) => {
     provider: process.env.RESEND_API_KEY ? 'resend' : process.env.SMTP_HOST ? 'smtp' : 'none',
   });
 });
-router.get('/redirects', async (_req, res) => {
+router.get('/redirects', catchAsync(async (_req, res) => {
   const { prisma } = await import('../../lib/prisma');
   const settings = await prisma.platformSettings.findUnique({ where: { id: 'default' } });
   const seo = (settings?.seoDefaults as any) || {};
