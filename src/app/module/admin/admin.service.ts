@@ -148,27 +148,71 @@ function parseBengaliDate(dateStr?: string | Date): Date {
 
 export const adminService = {
   getDashboardStats: async () => {
+    const now = new Date();
     const [
       totalCandidates,
       totalJobs,
+      publishedJobs,
+      activeJobs,
+      draftJobs,
+      expiredPublishedJobs,
+      archivedJobs,
       totalApplications,
       pendingApplications,
       processingApplications,
       completedApplications,
       walletSum,
+      activeSpiders,
+      viewsAgg,
+      allJobCategories,
     ] = await Promise.all([
       prisma.candidate.count({ where: { role: { not: 'ADMIN' } } }),
-      prisma.jobCircular.count(),
+      prisma.jobCircular.count({ where: { deletedAt: null } }),
+      prisma.jobCircular.count({ where: { deletedAt: null, status: JobStatus.PUBLISHED } }),
+      prisma.jobCircular.count({ where: { deletedAt: null, status: JobStatus.PUBLISHED, deadline: { gte: now } } }),
+      prisma.jobCircular.count({ where: { deletedAt: null, status: JobStatus.DRAFT } }),
+      prisma.jobCircular.count({ where: { deletedAt: null, status: JobStatus.PUBLISHED, deadline: { lt: now } } }),
+      prisma.jobCircular.count({ where: { deletedAt: null, status: { in: [JobStatus.ARCHIVED, JobStatus.EXPIRED] } } }),
       prisma.applicationRequest.count(),
       prisma.applicationRequest.count({ where: { status: ApplicationStatus.PENDING } }),
       prisma.applicationRequest.count({ where: { status: ApplicationStatus.PROCESSING } }),
       prisma.applicationRequest.count({ where: { status: ApplicationStatus.COMPLETED } }),
       prisma.candidate.aggregate({ _sum: { walletBalance: true } }),
+      prisma.jobSource.count({ where: { isEnabled: true } }),
+      prisma.jobCircular.aggregate({ where: { deletedAt: null }, _sum: { viewsCount: true } }),
+      prisma.jobCircular.findMany({
+        where: { deletedAt: null },
+        select: { category: { select: { slug: true } }, title: true, organization: true },
+      }),
     ]);
+
+    let govtJobs = 0;
+    let bankOtherJobs = 0;
+    for (const j of allJobCategories) {
+      const slug = (j.category?.slug || '').toLowerCase();
+      if (slug === 'bank' || (!slug && /(ব্যাংক|bank)/i.test(`${j.title} ${j.organization}`))) {
+        bankOtherJobs += 1;
+      } else if (slug === 'govt' || !slug) {
+        govtJobs += 1;
+      } else {
+        bankOtherJobs += 1;
+      }
+    }
+
+    const expiredJobs = expiredPublishedJobs + archivedJobs;
 
     return {
       totalCandidates,
       totalJobs,
+      publishedJobs,
+      activeJobs,
+      draftJobs,
+      pendingDrafts: draftJobs,
+      expiredJobs,
+      govtJobs,
+      bankOtherJobs,
+      activeSpiders,
+      totalViews: Number(viewsAgg._sum.viewsCount || 0),
       totalApplications,
       pendingApplications,
       pendingPayment: pendingApplications,
@@ -445,11 +489,13 @@ export const adminService = {
   // Jobs CRUD
   getAllJobs: async (query: Record<string, any> = {}) => {
     const page = Math.max(1, Number(query.page) || 1);
-    const limit = Math.max(1, Math.min(200, Number(query.limit) || 100));
+    const limit = Math.max(1, Math.min(500, Number(query.limit) || 200));
     const skip = (page - 1) * limit;
+    const now = new Date();
 
-    const [jobs, total] = await Promise.all([
+    const [jobs, total, active, draft, expiredPublished, archived] = await Promise.all([
       prisma.jobCircular.findMany({
+        where: { deletedAt: null },
         skip,
         take: limit,
         include: {
@@ -458,7 +504,11 @@ export const adminService = {
         },
         orderBy: { createdAt: 'desc' },
       }),
-      prisma.jobCircular.count(),
+      prisma.jobCircular.count({ where: { deletedAt: null } }),
+      prisma.jobCircular.count({ where: { deletedAt: null, status: JobStatus.PUBLISHED, deadline: { gte: now } } }),
+      prisma.jobCircular.count({ where: { deletedAt: null, status: JobStatus.DRAFT } }),
+      prisma.jobCircular.count({ where: { deletedAt: null, status: JobStatus.PUBLISHED, deadline: { lt: now } } }),
+      prisma.jobCircular.count({ where: { deletedAt: null, status: { in: [JobStatus.ARCHIVED, JobStatus.EXPIRED] } } }),
     ]);
 
     return {
@@ -467,13 +517,53 @@ export const adminService = {
         applicationsCount: j._count.applications,
       })),
       total,
+      counts: {
+        total,
+        active,
+        draft,
+        expired: expiredPublished + archived,
+      },
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
   },
 
+  getJobById: async (idOrSlug: string) => {
+    let decoded = idOrSlug;
+    try {
+      decoded = decodeURIComponent(idOrSlug);
+    } catch {}
+    const job = await prisma.jobCircular.findFirst({
+      where: {
+        deletedAt: null,
+        OR:
+          decoded !== idOrSlug
+            ? [{ id: idOrSlug }, { slug: idOrSlug }, { id: decoded }, { slug: decoded }]
+            : [{ id: idOrSlug }, { slug: idOrSlug }],
+      },
+      include: { category: true },
+    });
+    if (!job) {
+      throw new AppError(status.NOT_FOUND, 'চাকরির সার্কুলার পাওয়া যায়নি।');
+    }
+    return formatJobItem(job);
+  },
+
   createJob: async (data: any) => {
     const id = data.id || `job-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
-    const slug = data.slug?.trim() || id;
+    const rawSlug = typeof data.slug === 'string' ? data.slug.trim() : '';
+    const cleanedSlug = rawSlug
+      .replace(/^\/?(jobs\/)?/i, '')
+      .replace(/\s+/g, '-')
+      .replace(/[^a-zA-Z0-9\u0980-\u09FF_-]/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .toLowerCase();
+    const slug = cleanedSlug || id;
+
+    const duplicateSlug = await prisma.jobCircular.findFirst({ where: { slug } });
+    if (duplicateSlug) {
+      throw new AppError(status.CONFLICT, 'এই URL Slug ইতিমধ্যে অন্য একটি চাকরিতে ব্যবহৃত হয়েছে।');
+    }
 
     // Resolve categoryId if category slug or string was passed
     let categoryId = data.categoryId || null;
@@ -505,6 +595,24 @@ export const adminService = {
       eligibility.allowThirdDivision = Boolean(data.allowThirdDivision);
     }
 
+    const baseInstructions =
+      data.instructions && typeof data.instructions === 'object' && !Array.isArray(data.instructions)
+        ? { ...data.instructions }
+        : typeof data.instructions === 'string' && data.instructions.trim()
+        ? { applicationInstructions: data.instructions.trim() }
+        : {};
+
+    const metaFields = [
+      'seoTitle', 'seoDescription', 'seoKeywords', 'logo', 'circularImage',
+      'bengaliDescription', 'applicationInstructions', 'requirements',
+      'documentsRequired', 'selectionProcess', 'faqItems', 'smsPrefix',
+      'smsFormat', 'feeRange', 'applicationStartDate', 'applicationStartTime',
+      'deadlineTime', 'feePaymentDeadline', 'referenceNumber', 'quotaRules',
+    ];
+    for (const mf of metaFields) {
+      if (data[mf] !== undefined) baseInstructions[mf] = data[mf];
+    }
+
     const job = await prisma.jobCircular.create({
       data: {
         id,
@@ -520,7 +628,7 @@ export const adminService = {
         serviceFee,
         sourceUrl,
         officialPdfUrl,
-        bannerUrl: data.bannerUrl || null,
+        bannerUrl: data.bannerUrl || data.circularImage || null,
         positions: Array.isArray(data.positions) && data.positions.length > 0 ? data.positions : [
           {
             name: data.title,
@@ -532,17 +640,18 @@ export const adminService = {
           }
         ],
         eligibility,
-        instructions: data.instructions || null,
+        instructions: Object.keys(baseInstructions).length > 0 ? baseInstructions : null,
         status: data.status === 'OPEN' ? JobStatus.PUBLISHED : (data.status || JobStatus.PUBLISHED),
         isFeatured: Boolean(data.isFeatured),
       },
+      include: { category: true },
     });
 
     if (job.status === JobStatus.PUBLISHED) {
       dispatchJobPublishAlerts(job).catch(() => {});
     }
 
-    return job;
+    return formatJobItem(job);
   },
 
   updateJob: async (id: string, data: any) => {
@@ -553,12 +662,36 @@ export const adminService = {
 
     const updatePayload: any = {};
     const allowedJobFields = [
-      'slug', 'title', 'titleBn', 'organization', 'organizationSlug', 'categoryId',
+      'title', 'titleBn', 'organization', 'organizationSlug', 'categoryId',
       'totalPositions', 'officialFee', 'serviceFee', 'sourceUrl', 'officialPdfUrl',
-      'bannerUrl', 'positions', 'eligibility', 'instructions', 'status', 'isFeatured',
+      'bannerUrl', 'positions', 'eligibility', 'status', 'isFeatured',
     ];
     for (const k of allowedJobFields) {
       if (data[k] !== undefined) updatePayload[k] = data[k];
+    }
+
+    if (typeof data.slug === 'string' && data.slug.trim()) {
+      const cleanedSlug = data.slug
+        .trim()
+        .replace(/^\/?(jobs\/)?/i, '')
+        .replace(/\s+/g, '-')
+        .replace(/[^a-zA-Z0-9\u0980-\u09FF_-]/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-|-$/g, '')
+        .toLowerCase();
+      if (cleanedSlug && cleanedSlug !== existing.slug) {
+        const conflict = await prisma.jobCircular.findFirst({
+          where: { slug: cleanedSlug, id: { not: id } },
+        });
+        if (conflict) {
+          throw new AppError(status.CONFLICT, 'এই URL Slug ইতিমধ্যে অন্য একটি চাকরিতে ব্যবহৃত হয়েছে।');
+        }
+        updatePayload.slug = cleanedSlug;
+      }
+    }
+
+    if (data.circularImage !== undefined && data.bannerUrl === undefined) {
+      updatePayload.bannerUrl = data.circularImage || null;
     }
 
     if (data.category && !data.categoryId) {
@@ -577,11 +710,28 @@ export const adminService = {
     } else if (updatePayload.serviceFee !== undefined) {
       updatePayload.serviceFee = Number(updatePayload.serviceFee) || 0;
     }
-    // Sync grade & govtFee into eligibility and positions[0] when flat fields are edited
-    if (data.grade !== undefined || updatePayload.officialFee !== undefined) {
+    // Sync grade, education, salary, age, districts, and govtFee into eligibility and positions[0]
+    if (
+      data.grade !== undefined ||
+      data.minEducation !== undefined ||
+      data.salary !== undefined ||
+      data.districts !== undefined ||
+      data.minAge !== undefined ||
+      data.maxAge !== undefined ||
+      data.ageCutOffDate !== undefined ||
+      data.allowThirdDivision !== undefined ||
+      updatePayload.officialFee !== undefined
+    ) {
       const currentElig = (existing.eligibility as any) || {};
       const nextElig = { ...(updatePayload.eligibility || currentElig) };
       if (data.grade !== undefined) nextElig.grade = data.grade;
+      if (data.minEducation !== undefined) nextElig.education = data.minEducation;
+      if (data.salary !== undefined) nextElig.salary = data.salary;
+      if (data.districts !== undefined) nextElig.districts = data.districts;
+      if (data.minAge !== undefined) nextElig.minAge = Number(data.minAge);
+      if (data.maxAge !== undefined) nextElig.maxAge = Number(data.maxAge);
+      if (data.ageCutOffDate !== undefined) nextElig.ageCutOffDate = data.ageCutOffDate;
+      if (data.allowThirdDivision !== undefined) nextElig.allowThirdDivision = Boolean(data.allowThirdDivision);
       updatePayload.eligibility = nextElig;
 
       if (!Array.isArray(data.positions)) {
@@ -607,21 +757,53 @@ export const adminService = {
     }
     if (data.status === 'OPEN') {
       updatePayload.status = JobStatus.PUBLISHED;
+    } else if (data.status === 'DRAFT') {
+      updatePayload.status = JobStatus.DRAFT;
     }
 
     if (data.deadline) {
       updatePayload.deadline = parseBengaliDate(data.deadline);
     }
 
+    const existingInstrObj =
+      existing.instructions && typeof existing.instructions === 'object' && !Array.isArray(existing.instructions)
+        ? { ...(existing.instructions as Record<string, any>) }
+        : typeof existing.instructions === 'string' && existing.instructions.trim()
+        ? { applicationInstructions: existing.instructions.trim() }
+        : {};
+    const incomingInstrObj =
+      data.instructions && typeof data.instructions === 'object' && !Array.isArray(data.instructions)
+        ? data.instructions
+        : {};
+    const mergedInstructions: Record<string, any> = { ...existingInstrObj, ...incomingInstrObj };
+    const metaFields = [
+      'seoTitle', 'seoDescription', 'seoKeywords', 'logo', 'circularImage',
+      'bengaliDescription', 'applicationInstructions', 'requirements',
+      'documentsRequired', 'selectionProcess', 'faqItems', 'smsPrefix',
+      'smsFormat', 'feeRange', 'applicationStartDate', 'applicationStartTime',
+      'deadlineTime', 'feePaymentDeadline', 'referenceNumber', 'quotaRules',
+    ];
+    let hasMetaUpdate = Object.keys(incomingInstrObj).length > 0;
+    for (const mf of metaFields) {
+      if (data[mf] !== undefined) {
+        mergedInstructions[mf] = data[mf];
+        hasMetaUpdate = true;
+      }
+    }
+    if (hasMetaUpdate) {
+      updatePayload.instructions = mergedInstructions;
+    }
+
     const updated = await prisma.jobCircular.update({
       where: { id },
       data: updatePayload,
+      include: { category: true },
     });
     if (existing.status !== JobStatus.PUBLISHED && updated.status === JobStatus.PUBLISHED) {
       dispatchJobPublishAlerts(updated).catch(() => {});
     }
     await recordAdminAudit('UPDATE_JOB', 'JobCircular', id, { fields: Object.keys(updatePayload) });
-    return updated;
+    return formatJobItem(updated);
   },
 
   deleteJob: async (id: string) => {
@@ -742,9 +924,16 @@ export const adminService = {
   // Job Sources & Spider (5 Official Bangladesh Portals + Gemini API)
   getAllSources: async () => {
     await scraperEngine.ensureDefaultSources();
-    return await prisma.jobSource.findMany({
+    const sources = await prisma.jobSource.findMany({
       orderBy: { trustScore: 'desc' },
     });
+    return sources.map((s) => ({
+      ...s,
+      enabled: s.isEnabled,
+      healthStatus: s.isEnabled
+        ? (s.healthStatus === 'disabled' || s.healthStatus === 'paused' ? 'healthy' : s.healthStatus)
+        : 'paused',
+    }));
   },
 
   createSource: async (data: any) => {
@@ -767,6 +956,12 @@ export const adminService = {
     const allowed: any = {};
     for (const k of ['name', 'targetUrl', 'type', 'frequency', 'isEnabled', 'trustScore', 'healthStatus', 'lastError']) {
       if (data[k] !== undefined) allowed[k] = data[k];
+    }
+    if (data.enabled !== undefined && allowed.isEnabled === undefined) {
+      allowed.isEnabled = Boolean(data.enabled);
+    }
+    if (allowed.isEnabled !== undefined && allowed.healthStatus === undefined) {
+      allowed.healthStatus = allowed.isEnabled ? 'healthy' : 'paused';
     }
     return await prisma.jobSource.update({
       where: { id },
@@ -1337,7 +1532,7 @@ export const adminService = {
     const newEnabled = !src.isEnabled;
     return await prisma.jobSource.update({
       where: { id },
-      data: { isEnabled: newEnabled, healthStatus: newEnabled ? 'healthy' : 'disabled' },
+      data: { isEnabled: newEnabled, healthStatus: newEnabled ? 'healthy' : 'paused' },
     });
   },
 
@@ -1566,6 +1761,18 @@ export const adminService = {
       update: allowed,
       create: { id: 'global', ...allowed },
     });
+    const seoSrc = allowed.seoDefaults as Record<string, any> | undefined;
+    if (seoSrc && (seoSrc.defaultTitle || seoSrc.defaultDescription)) {
+      await prisma.pageRecord
+        .updateMany({
+          where: { OR: [{ id: 'home' }, { slug: 'home' }] },
+          data: {
+            ...(seoSrc.defaultTitle ? { metaTitle: String(seoSrc.defaultTitle) } : {}),
+            ...(seoSrc.defaultDescription ? { metaDescription: String(seoSrc.defaultDescription) } : {}),
+          },
+        })
+        .catch(() => {});
+    }
     await recordAdminAudit('UPDATE_SETTINGS', 'PlatformSettings', 'global');
     return await adminService.getPlatformSettings().catch(() => saved);
   },
