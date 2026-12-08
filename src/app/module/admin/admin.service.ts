@@ -9,6 +9,53 @@ import { formatJobItem } from '../job/job.service';
 import { cmsService } from '../cms/cms.service';
 import { sendEmailSafely } from '../../utils/mailer';
 
+async function resolveOrCreateOrganizationSlug(
+  organizationName?: string | null,
+  providedSlug?: string | null,
+  category?: string | null
+): Promise<string | null> {
+  let resolvedSlug = typeof providedSlug === 'string' && providedSlug.trim() ? providedSlug.trim() : null;
+  const cleanName = typeof organizationName === 'string' ? organizationName.trim() : '';
+
+  if (resolvedSlug) {
+    const existingBySlug = await prisma.organization.findUnique({ where: { slug: resolvedSlug } });
+    if (existingBySlug) return existingBySlug.slug;
+  }
+
+  if (cleanName) {
+    const existingByName = await prisma.organization.findFirst({
+      where: {
+        OR: [
+          { name: { equals: cleanName, mode: 'insensitive' } },
+          { nameBn: { equals: cleanName, mode: 'insensitive' } },
+        ],
+      },
+    });
+    if (existingByName) return existingByName.slug;
+
+    const baseSlug =
+      cleanName
+        .toLowerCase()
+        .replace(/[^a-z0-9\u0980-\u09FF]+/g, '-')
+        .replace(/^-+|-+$/g, '') || `org-${Date.now().toString(36)}`;
+    const slugTaken = await prisma.organization.findUnique({ where: { slug: baseSlug } });
+    const finalOrgSlug = slugTaken ? `${baseSlug}-${Date.now().toString(36).slice(-4)}` : baseSlug;
+
+    const createdOrg = await prisma.organization.create({
+      data: {
+        name: cleanName,
+        nameBn: cleanName,
+        slug: finalOrgSlug,
+        type: category || 'govt',
+        isActive: true,
+      },
+    });
+    return createdOrg.slug;
+  }
+
+  return resolvedSlug;
+}
+
 async function dispatchJobPublishAlerts(job: any) {
   try {
     const [subscribers, alertSubs] = await Promise.all([
@@ -613,14 +660,17 @@ export const adminService = {
       if (data[mf] !== undefined) baseInstructions[mf] = data[mf];
     }
 
+    const rawOrgName = typeof data.organization === 'string' ? data.organization.trim() : '';
+    const resolvedOrgSlug = await resolveOrCreateOrganizationSlug(rawOrgName, data.organizationSlug, data.category);
+
     const job = await prisma.jobCircular.create({
       data: {
         id,
         slug,
         title: data.title,
         titleBn: data.titleBn || data.title,
-        organization: data.organization,
-        organizationSlug: data.organizationSlug || null,
+        organization: rawOrgName || data.organization,
+        organizationSlug: resolvedOrgSlug,
         categoryId,
         deadline,
         totalPositions,
@@ -668,6 +718,17 @@ export const adminService = {
     ];
     for (const k of allowedJobFields) {
       if (data[k] !== undefined) updatePayload[k] = data[k];
+    }
+
+    if (data.organization !== undefined || data.organizationSlug !== undefined) {
+      const nextOrgName =
+        typeof data.organization === 'string' ? data.organization.trim() : existing.organization;
+      const nextOrgSlug = await resolveOrCreateOrganizationSlug(
+        nextOrgName,
+        data.organizationSlug,
+        data.category
+      );
+      if (nextOrgSlug) updatePayload.organizationSlug = nextOrgSlug;
     }
 
     if (typeof data.slug === 'string' && data.slug.trim()) {
