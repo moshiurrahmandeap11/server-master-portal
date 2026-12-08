@@ -60,7 +60,7 @@ export const cmsService = {
           id: 'home',
           slug: 'home',
           title: 'হোম পেজ (Home)',
-          metaTitle: 'চাকরি সেবা • চাকরির খবর ও আবেদন পোর্টাল',
+          metaTitle: 'চাকরি সেবা • Chakri Sheba | বিডি চাকরির খবর ও আবেদন সার্ভিস',
           metaDescription: 'বাংলাদেশের সকল সরকারি, ব্যাংক ও বেসরকারি চাকরির সর্বশেষ বিজ্ঞপ্তি, আবেদন প্রক্রিয়া ও ক্যারিয়ার গাইড।',
           status: 'published',
           isSystemPage: true,
