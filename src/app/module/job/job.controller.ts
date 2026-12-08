@@ -1,5 +1,8 @@
 import { Request, Response } from 'express';
+import fs from 'fs';
+import path from 'path';
 import status from 'http-status';
+import { env } from '../../config/env';
 import { catchAsync } from '../../shared/catchAsync';
 import { sendResponse } from '../../shared/sendResponse';
 import { jobService } from './job.service';
@@ -232,5 +235,47 @@ export const jobController = {
       job: result,
       data: result,
     });
+  }),
+
+  streamMediaBinary: catchAsync(async (req: Request, res: Response) => {
+    const b64 = String(req.query.b || '').trim();
+    if (!b64) {
+      return res.status(400).json({ success: false, message: 'মিডিয়া প্যারামিটার পাওয়া যায়নি।' });
+    }
+    let target = '';
+    try {
+      target = Buffer.from(b64, 'base64').toString('utf8').trim();
+    } catch {
+      return res.status(400).json({ success: false, message: 'অবৈধ মিডিয়া প্যারামিটার।' });
+    }
+
+    // Serve local /api/uploads/media/<filename> safely without .pdf Content-Type so download managers (IDM) do not hijack inline rendering
+    if (target.includes('/uploads/media/')) {
+      const filename = path.basename(target.split('?')[0]);
+      const mediaDir = path.resolve(env.CHAKRI_UPLOAD_DIR, 'media');
+      const resolvedPath = path.resolve(mediaDir, filename);
+      if (!resolvedPath.startsWith(mediaDir) || !fs.existsSync(resolvedPath)) {
+        return res.status(404).json({ success: false, message: 'ফাইল পাওয়া যায়নি।' });
+      }
+      const buffer = fs.readFileSync(resolvedPath);
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.status(200).send(buffer);
+    }
+
+    if (/^https?:\/\//i.test(target)) {
+      const upstream = await fetch(target);
+      if (!upstream.ok) {
+        return res.status(404).json({ success: false, message: 'বাহ্যিক ফাইল লোড করা যায়নি।' });
+      }
+      const arrBuf = await upstream.arrayBuffer();
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.status(200).send(Buffer.from(arrBuf));
+    }
+
+    return res.status(400).json({ success: false, message: 'অসমর্থিত মিডিয়া পাথ।' });
   }),
 };
