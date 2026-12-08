@@ -106,6 +106,16 @@ export const adminController = {
     });
   }),
 
+  getJobById: catchAsync(async (req: Request, res: Response) => {
+    const job = await adminService.getJobById(req.params.id);
+
+    return res.status(200).json({
+      success: true,
+      job,
+      data: job,
+    });
+  }),
+
   createJob: catchAsync(async (req: Request, res: Response) => {
     const result = await adminService.createJob(req.body);
 
