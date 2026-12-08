@@ -235,14 +235,14 @@ export const candidateController = {
     res.status(status.OK).json({
       success: true,
       data: result,
-      recommendations: result.recommendations,
-      bestMatches: result.bestMatches,
-      skillsMatches: result.skillsMatches,
-      educationMatches: result.educationMatches,
+      ...result,
     });
   }),
 
-  recommendationFeedback: catchAsync(async (_req: Request, res: Response) => {
+  recommendationFeedback: catchAsync(async (req: Request, res: Response) => {
+    if (req.user?.candidateId && req.body?.jobId && req.body?.action) {
+      await candidateService.saveRecommendationFeedback(req.user.candidateId, req.body);
+    }
     res.status(status.OK).json({
       success: true,
       message: 'মতামত সফলভাবে গ্রহণ করা হয়েছে।',
