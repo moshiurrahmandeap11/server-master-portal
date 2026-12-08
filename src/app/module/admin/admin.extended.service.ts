@@ -179,13 +179,32 @@ export const adminExtendedService = {
       updateData.passwordHash = await bcryptUtils.hashPassword(String(data.newPassword));
     }
 
-    const walletDelta = Number(data.walletAdjustment ?? 0);
+    let walletDelta = Number(data.walletAdjustment ?? 0);
+    let walletNote = typeof data.walletNote === 'string' ? data.walletNote.trim() : '';
+
+    if (
+      (!Number.isFinite(walletDelta) || walletDelta === 0) &&
+      data.balanceAdjustment &&
+      typeof data.balanceAdjustment === 'object'
+    ) {
+      const rawAmount = Number(data.balanceAdjustment.amount ?? 0);
+      if (Number.isFinite(rawAmount) && rawAmount > 0) {
+        const adjType = String(data.balanceAdjustment.type || 'credit').toLowerCase();
+        walletDelta = adjType === 'debit' ? -Math.abs(rawAmount) : Math.abs(rawAmount);
+      }
+      if (!walletNote && data.balanceAdjustment.reason) {
+        walletNote = String(data.balanceAdjustment.reason).trim();
+      }
+    }
+
     const result = await prisma.$transaction(async (tx) => {
       const existing = await tx.candidate.findUnique({ where: { id: candidateId } });
       if (!existing) throw new AppError(status.NOT_FOUND, 'প্রার্থী খুঁজে পাওয়া যায়নি।');
 
       if (Number.isFinite(walletDelta) && walletDelta !== 0) {
         updateData.walletBalance = Math.max(0, Number(existing.walletBalance) + walletDelta);
+        const signLabel = walletDelta > 0 ? '+' : '-';
+        const formattedDelta = `(${signLabel}৳${Math.abs(walletDelta)})`;
         await tx.walletTransaction.create({
           data: {
             id: `TRX-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
@@ -195,7 +214,9 @@ export const adminExtendedService = {
             method: 'admin_adjustment',
             trxId: `ADJ-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
             status: TransactionStatus.COMPLETED,
-            description: data.walletNote || `অ্যাডমিন কর্তৃক ওয়ালেট সমন্বয় (${walletDelta > 0 ? '+' : ''}৳${walletDelta})`,
+            description: walletNote
+              ? `${walletNote} ${formattedDelta}`
+              : `অ্যাডমিন কর্তৃক ওয়ালেট সমন্বয় ${formattedDelta}`,
           },
         });
       }
@@ -434,7 +455,7 @@ export const adminExtendedService = {
   },
 
   // 8. Certificates & Education Verification Queue
-  getVerificationQueue: async () => {
+  getVerificationQueue: async (statusFilter?: string) => {
     const [documents, educations] = await Promise.all([
       prisma.candidateDocument.findMany({
         orderBy: { createdAt: 'desc' },
@@ -452,7 +473,65 @@ export const adminExtendedService = {
       }),
     ]);
 
+    const toQueueStatus = (raw?: string | null, isVerifiedFlag?: boolean) => {
+      const s = String(raw || '').toLowerCase();
+      if (s === 'verified' || s === 'approved' || isVerifiedFlag) return 'VERIFIED';
+      if (s === 'rejected') return 'REJECTED';
+      if (s === 'needs_correction') return 'NEEDS_CORRECTION';
+      return 'PENDING_REVIEW';
+    };
+
+    const docQueue = documents.map((d) => ({
+      candidateId: d.candidateId,
+      candidateName: d.candidate?.nameBn || d.candidate?.name || 'অজ্ঞাত প্রার্থী',
+      candidatePhone: d.candidate?.phone || d.candidate?.email || '—',
+      recordId: d.id,
+      recordType:
+        d.slotType === 'photo'
+          ? 'biometric_photo'
+          : d.slotType === 'signature'
+          ? 'biometric_signature'
+          : 'document',
+      degreeOrTitle: d.title || d.slotType || 'ডকুমেন্ট',
+      institution: d.category || d.slotType || 'ডিজিটাল ভল্ট',
+      year: d.createdAt ? new Date(d.createdAt).toLocaleDateString('bn-BD') : undefined,
+      result: d.fileSize ? `${Math.max(1, Math.round(d.fileSize / 1024))} KB` : undefined,
+      documentId: d.id,
+      documentUrl: d.fileUrl,
+      status: toQueueStatus(d.verificationStatus, d.isVerified),
+      verificationRemarks: d.verificationRemarks || undefined,
+      submittedAt: d.createdAt,
+    }));
+
+    const eduQueue = educations.map((e: any) => ({
+      candidateId: e.candidateId,
+      candidateName: e.candidate?.nameBn || e.candidate?.name || 'অজ্ঞাত প্রার্থী',
+      candidatePhone: e.candidate?.phone || e.candidate?.email || '—',
+      recordId: e.id,
+      recordType: 'education',
+      degreeOrTitle: e.examLevel || e.degree || 'শিক্ষাগত যোগ্যতা',
+      institution: e.boardOrUniversity || e.institution || '—',
+      year: e.passingYear ? String(e.passingYear) : undefined,
+      result: e.result || undefined,
+      documentUrl: e.certificateUrl || undefined,
+      status: toQueueStatus(e.verificationStatus),
+      verificationRemarks: e.verificationRemarks || undefined,
+      submittedAt: e.createdAt,
+    }));
+
+    let queue = [...docQueue, ...eduQueue].sort((a, b) => {
+      const ta = a.submittedAt ? new Date(a.submittedAt).getTime() : 0;
+      const tb = b.submittedAt ? new Date(b.submittedAt).getTime() : 0;
+      return tb - ta;
+    });
+
+    if (statusFilter && statusFilter !== 'all') {
+      const target = statusFilter.toUpperCase();
+      queue = queue.filter((q) => q.status === target);
+    }
+
     return {
+      queue,
       documents: documents.map((d) => ({
         ...d,
         itemType: 'document',
@@ -468,17 +547,22 @@ export const adminExtendedService = {
 
   verifyCertificateItem: async (payload: {
     id: string;
-    itemType?: 'document' | 'education';
+    itemType?: string;
     status: string;
     remarks?: string;
   }) => {
-    const itemType = payload.itemType || 'document';
+    if (!payload.id) {
+      throw new AppError(status.BAD_REQUEST, 'ডকুমেন্ট বা রেকর্ডের আইডি পাওয়া যায়নি।');
+    }
+    const itemType = String(payload.itemType || 'document').toLowerCase();
     const normStatus = String(payload.status || '').toLowerCase();
     const vStatus =
       normStatus === 'approved' || normStatus === 'verified'
         ? 'verified'
         : normStatus === 'rejected'
         ? 'rejected'
+        : normStatus === 'needs_correction'
+        ? 'needs_correction'
         : 'pending';
     const isVerified = vStatus === 'verified';
 
@@ -500,14 +584,21 @@ export const adminExtendedService = {
       },
     });
 
+    const notifTitle = isVerified
+      ? 'ডকুমেন্ট অনুমোদন সম্পন্ন'
+      : vStatus === 'rejected'
+      ? 'ডকুমেন্ট বাতিল হয়েছে'
+      : 'ডকুমেন্ট সংশোধন প্রয়োজন';
+    const notifMessage = isVerified
+      ? `আপনার "${updated.title}" নথিটি সফলভাবে যাচাই ও অনুমোদন করা হয়েছে।`
+      : `আপনার "${updated.title}" নথিটি আপডেট হয়েছে${payload.remarks ? `: ${payload.remarks}` : '।'}`;
+
     await prisma.notificationItem.create({
       data: {
         id: `NOTIF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
         candidateId: updated.candidateId,
-        title: isVerified ? 'ডকুমেন্ট ভেরিফাই সম্পন্ন' : 'ডকুমেন্ট ভেরিফিকেশন আপডেট',
-        message: isVerified
-          ? `আপনার "${updated.title}" নথিটি ভেরিফাই করা হয়েছে।`
-          : `আপনার "${updated.title}" নথির অবস্থা: ${vStatus}${payload.remarks ? ` (${payload.remarks})` : ''}`,
+        title: notifTitle,
+        message: notifMessage,
         type: isVerified ? 'success' : 'warning',
         actionUrl: '/dashboard/vault',
       },
