@@ -9,6 +9,7 @@ router.get('/categories', jobController.getCategories);
 router.get('/organizations', jobController.getOrganizations);
 router.get('/organizations/:slug', jobController.getOrganizationBySlug);
 router.get('/search', jobController.searchJobs);
+router.get('/media-stream', jobController.streamMediaBinary);
 
 // 2. Job Feeds
 router.get('/daily/:date', jobController.getDailyJobs);
