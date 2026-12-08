@@ -33,6 +33,7 @@ router.post('/upload-applicant-copy', applicantCopyUpload.single('file'), adminE
 
 // Jobs CRUD & AI Generator
 router.get('/jobs', adminController.getJobs);
+router.get('/jobs/:id', adminController.getJobById);
 router.post('/jobs', adminController.createJob);
 router.put('/jobs', adminController.updateJob);
 router.patch('/jobs', adminController.bulkUpdateJobStatus);
