@@ -61,7 +61,7 @@ app.use((req: Request, _res: Response, next) => {
 });
 
 // Protected private uploads (candidate documents & applicant copies)
-const uploadsDir = env.CHAKRI_UPLOAD_DIR;
+const uploadsDir = path.resolve(env.CHAKRI_UPLOAD_DIR);
 
 const serveProtectedCandidateDoc = catchAsync(async (req: Request, res: Response) => {
   const safeFile = path.basename(req.params.filename || '');
