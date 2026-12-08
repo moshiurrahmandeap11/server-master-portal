@@ -162,21 +162,28 @@ export const adminExtendedController = {
   }),
 
   // Certificates Verification Queue
-  getCertificatesQueue: catchAsync(async (_req: Request, res: Response) => {
-    const queue = await adminExtendedService.getVerificationQueue();
+  getCertificatesQueue: catchAsync(async (req: Request, res: Response) => {
+    const statusFilter = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const queue = await adminExtendedService.getVerificationQueue(statusFilter);
     return res.status(200).json({ success: true, ...queue, data: queue });
   }),
 
   verifyCertificate: catchAsync(async (req: Request, res: Response) => {
-    const id = req.params.id || req.body?.id;
-    const itemType = req.body?.itemType || req.body?.type || 'document';
+    const id = req.params.id || req.body?.id || req.body?.recordId;
+    const itemType = req.body?.itemType || req.body?.recordType || req.body?.type || 'document';
     const updated = await adminExtendedService.verifyCertificateItem({
       ...req.body,
       id,
       itemType,
       status: req.body?.status || 'verified',
     });
-    return res.status(200).json({ success: true, message: 'ভেরিফিকেশন সম্পন্ন হয়েছে।', item: updated, data: updated });
+    return res.status(200).json({
+      success: true,
+      message: 'ভেরিফিকেশন সম্পন্ন হয়েছে।',
+      messageBn: 'ভেরিফিকেশন সিদ্ধান্ত সফলভাবে সংরক্ষিত হয়েছে।',
+      item: updated,
+      data: updated,
+    });
   }),
 
   // Deadlines, Monitoring, Changes & Notifications
