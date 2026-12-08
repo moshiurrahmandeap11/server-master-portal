@@ -24,6 +24,14 @@ export const formatJobItem = (j: any) => {
   const diffMs = j.deadline ? (new Date(j.deadline).getTime() - Date.now()) : 0;
   const daysRemaining = Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
   const deadlineStr = j.deadline ? new Date(j.deadline).toISOString().split('T')[0] : '২০২৬-১২-৩১';
+  const instrObj =
+    j.instructions && typeof j.instructions === 'object' && !Array.isArray(j.instructions)
+      ? j.instructions
+      : {};
+  const eligObj =
+    j.eligibility && typeof j.eligibility === 'object' && !Array.isArray(j.eligibility)
+      ? j.eligibility
+      : {};
 
   return {
     ...j,
@@ -40,10 +48,46 @@ export const formatJobItem = (j: any) => {
     daysRemaining,
     deadline: deadlineStr,
     deadlineFormatted: deadlineStr,
+    minAge: j.minAge ?? eligObj.minAge ?? 18,
+    maxAge: j.maxAge ?? eligObj.maxAge ?? 32,
+    ageCutOffDate: j.ageCutOffDate ?? eligObj.ageCutOffDate ?? '',
+    districts: j.districts ?? eligObj.districts ?? 'সকল জেলা',
     circularPdfUrl: j.officialPdfUrl || (j.sourceUrl && /\.pdf(\?|$)/i.test(j.sourceUrl) ? j.sourceUrl : ''),
-    circularImage: j.circularImage || (/\.(png|jpe?g|webp)(\?|$)/i.test(String(j.officialPdfUrl || '')) ? j.officialPdfUrl : (j.bannerUrl || '')),
+    circularImage: j.circularImage || instrObj.circularImage || (/\.(png|jpe?g|webp)(\?|$)/i.test(String(j.officialPdfUrl || '')) ? j.officialPdfUrl : (j.bannerUrl || '')),
     officialLink: j.sourceUrl || j.officialLink || j.organizationRel?.websiteUrl || '',
-    logo: j.bannerUrl || '',
+    logo: j.logo || instrObj.logo || j.bannerUrl || '',
+    seoTitle: j.seoTitle || instrObj.seoTitle || '',
+    seoDescription: j.seoDescription || instrObj.seoDescription || '',
+    seoKeywords: Array.isArray(j.seoKeywords)
+      ? j.seoKeywords
+      : Array.isArray(instrObj.seoKeywords)
+      ? instrObj.seoKeywords
+      : [],
+    bengaliDescription:
+      j.bengaliDescription ||
+      instrObj.bengaliDescription ||
+      (typeof j.instructions === 'string' ? j.instructions : ''),
+    applicationInstructions:
+      j.applicationInstructions || instrObj.applicationInstructions || '',
+    requirements: j.requirements || instrObj.requirements || [],
+    documentsRequired: j.documentsRequired || instrObj.documentsRequired || [],
+    selectionProcess: j.selectionProcess || instrObj.selectionProcess || '',
+    faqItems: j.faqItems || instrObj.faqItems || [],
+    smsPrefix: j.smsPrefix || instrObj.smsPrefix || '',
+    smsFormat: j.smsFormat || instrObj.smsFormat || '',
+    feeRange: j.feeRange || instrObj.feeRange || '',
+    applicationStartDate: j.applicationStartDate || instrObj.applicationStartDate || '',
+    applicationStartTime: j.applicationStartTime || instrObj.applicationStartTime || '',
+    deadlineTime: j.deadlineTime || instrObj.deadlineTime || '',
+    feePaymentDeadline: j.feePaymentDeadline || instrObj.feePaymentDeadline || '',
+    referenceNumber: j.referenceNumber || instrObj.referenceNumber || '',
+    quotaRules: j.quotaRules || instrObj.quotaRules || '',
+    allowThirdDivision:
+      typeof j.allowThirdDivision === 'boolean'
+        ? j.allowThirdDivision
+        : typeof eligObj.allowThirdDivision === 'boolean'
+        ? eligObj.allowThirdDivision
+        : false,
   };
 };
 
