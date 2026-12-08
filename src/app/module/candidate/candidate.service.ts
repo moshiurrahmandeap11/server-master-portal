@@ -528,7 +528,8 @@ export const candidateService = {
         include: { educations: true },
       }),
       prisma.jobCircular.findMany({
-        where: { status: 'PUBLISHED' },
+        where: { status: 'PUBLISHED', deletedAt: null },
+        include: { category: true },
         take: 120,
         orderBy: { createdAt: 'desc' },
       }),
@@ -537,6 +538,7 @@ export const candidateService = {
     if (!candidate) throw new AppError(status.NOT_FOUND, 'প্রার্থী অ্যাকাউন্ট পাওয়া যায়নি।');
 
     const userDistrict = (candidate.district || '').toLowerCase().trim();
+    const userDivision = (candidate.division || '').toLowerCase().trim();
     const userEduList = (candidate.educations || []).map((e) =>
       `${e.level} ${e.examTitle} ${e.groupMajor || ''}`.toLowerCase()
     );
@@ -583,15 +585,51 @@ export const candidateService = {
       Boolean((candidate as any).quotaCertificateUrl);
 
     const candidateSkills: string[] = (Array.isArray(candidate.skills) ? (candidate.skills as any[]) : [])
-      .map((s) => (typeof s === 'string' ? s : s.name || '').toLowerCase())
+      .map((s) => (typeof s === 'string' ? s : s.name || '').toLowerCase().trim())
       .filter(Boolean);
-    const prefCategories: string[] = Array.isArray((candidate.careerPreferences as any)?.categories)
-      ? (candidate.careerPreferences as any).categories.map((c: any) => String(c).toLowerCase())
+    const candidateExperiences: any[] = Array.isArray((candidate as any).experiences)
+      ? ((candidate as any).experiences as any[])
       : [];
+    const careerPrefsObj = (candidate.careerPreferences as any) || {};
+    const prefCategories: string[] = Array.isArray(careerPrefsObj.preferredCategories || careerPrefsObj.categories)
+      ? (careerPrefsObj.preferredCategories || careerPrefsObj.categories).map((c: any) => String(c).toLowerCase())
+      : [];
+    const prefDistricts: string[] = Array.isArray(careerPrefsObj.preferredDistricts)
+      ? careerPrefsObj.preferredDistricts.map((d: any) => String(d).toLowerCase().trim()).filter(Boolean)
+      : [];
+    const prefJobTitles: string[] = Array.isArray(careerPrefsObj.preferredJobTitles)
+      ? careerPrefsObj.preferredJobTitles.map((t: any) => String(t).toLowerCase().trim()).filter(Boolean)
+      : [];
+    const feedbackMap: Record<string, string> =
+      careerPrefsObj.recommendationFeedback && typeof careerPrefsObj.recommendationFeedback === 'object'
+        ? careerPrefsObj.recommendationFeedback
+        : {};
+
+    const isGibberishOrTest = (rawTitle?: string | null, rawOrg?: string | null): boolean => {
+      const t = String(rawTitle || '').trim().toLowerCase();
+      const o = String(rawOrg || '').trim().toLowerCase();
+      if (!t || t.length < 4) return true;
+      if (/^(test|demo|sample|dummy|asdf|qwer|sdf|zxcv|xyz|abc|aaa|123)+/i.test(t)) return true;
+      const isLatinOnlyNoVowels =
+        /^[a-z0-9\s._-]+$/.test(t) &&
+        !/[aeiou]/.test(t) &&
+        t.replace(/[^a-z]/g, '').length >= 3;
+      const orgIsLatinNoVowels =
+        o.length > 0 &&
+        /^[a-z0-9\s._-]+$/.test(o) &&
+        !/[aeiou]/.test(o) &&
+        o.replace(/[^a-z]/g, '').length >= 3;
+      return isLatinOnlyNoVowels || orgIsLatinNoVowels;
+    };
 
     const nowMs = Date.now();
+    const candidateDob = (candidate as any).dob || (candidate as any).dateOfBirth;
     const scoredJobs = jobs
-      .map((job) => {
+      .map((job: any) => {
+        if (feedbackMap[job.id] === 'HIDDEN') {
+          return null;
+        }
+
         // Filter out non-job result/routine/admit-card/appointment notices
         const titleCheck = `${job.titleBn || ''} ${job.title || ''}`.toLowerCase();
         if (
@@ -609,13 +647,12 @@ export const candidateService = {
         }
 
         const jobEligibility = (job.eligibility as any) || {};
-        const parsedMinAge = Number(jobEligibility.minAge ?? (job as any).minAge ?? 18);
+        const parsedMinAge = Number(jobEligibility.minAge ?? job.minAge ?? 18);
         const minAge = Number.isFinite(parsedMinAge) && parsedMinAge >= 18 ? parsedMinAge : 18;
-        const parsedMaxAge = Number(jobEligibility.maxAge ?? (job as any).maxAge ?? 30);
+        const parsedMaxAge = Number(jobEligibility.maxAge ?? job.maxAge ?? 30);
         const baseMaxAge = Number.isFinite(parsedMaxAge) && parsedMaxAge >= 18 ? parsedMaxAge : 30;
         const maxAllowed = hasQuotaAgeRelax ? Math.max(baseMaxAge, 32) : baseMaxAge;
         const ageRef = jobEligibility.ageCalculationDate || job.deadline;
-        const candidateDob = (candidate as any).dob || (candidate as any).dateOfBirth;
         const ageObj = calcAgeYearsAt(candidateDob, ageRef);
 
         if (ageObj) {
@@ -624,24 +661,25 @@ export const candidateService = {
             ageObj.years > maxAllowed ||
             (!hasQuotaAgeRelax && ageObj.years === maxAllowed && (ageObj.months > 0 || ageObj.days > 0));
           if (tooYoung || tooOld) return null;
-        } else if (minAge >= 18 && !candidateDob) {
-          // Wait until user specifies DOB? Still require age>=18 only when DOB exists; allow explore if incomplete
         }
 
         // Strict district quota check
-        const jobDistricts = String(jobEligibility.districts || jobEligibility.district || 'সকল জেলা').toLowerCase();
-        const isAllDistricts = !jobDistricts || jobDistricts.includes('সকল') || jobDistricts.includes('সব') || jobDistricts.includes('all');
+        const rawJobDistrict = String(jobEligibility.districts || jobEligibility.district || 'সকল জেলা').trim();
+        const jobDistricts = rawJobDistrict.toLowerCase();
+        const isAllDistricts = !jobDistricts || jobDistricts.includes('সকল') || jobDistricts.includes('সব') || jobDistricts.includes('সমগ্র') || jobDistricts.includes('all');
         if (!isAllDistricts && userDistrict && !jobDistricts.includes(userDistrict)) {
           return null;
         }
 
         // Strict education hierarchy check (checks jobEligibility + positions[].minEducation + title specialty)
-        const positionsEdu = Array.isArray(job.positions)
-          ? (job.positions as any[]).map((p) => p?.minEducation || '').filter(Boolean).join(' ')
-          : '';
+        const positionsArr = Array.isArray(job.positions) ? (job.positions as any[]) : [];
+        const positionsEdu = positionsArr.map((p) => p?.minEducation || '').filter(Boolean).join(' ');
         const rawEligEdu = String(jobEligibility.minEducation || jobEligibility.education || '').trim();
         const reqEdu = `${!rawEligEdu || /বিজ্ঞপ্তি|যেকোনো/.test(rawEligEdu) ? positionsEdu : rawEligEdu}`.toLowerCase();
-        const jobBlob = `${job.title} ${job.titleBn || ''} ${job.organization} ${JSON.stringify(job.positions || [])} ${JSON.stringify(jobEligibility)}`.toLowerCase();
+        const catSlug = String(job.category?.slug || 'govt').toLowerCase();
+        const catLabel = job.category?.titleBn || 'সরকারি চাকরি';
+        const jobBlob = `${job.title} ${job.titleBn || ''} ${job.organization} ${catSlug} ${catLabel} ${JSON.stringify(positionsArr)} ${JSON.stringify(jobEligibility)}`.toLowerCase();
+
         let eduEligible = true;
         if (userEduList.length > 0 && reqEdu && !reqEdu.includes('বিজ্ঞপ্তি অনুযায়ী') && !reqEdu.includes('যেকোনো')) {
           if (/(mbbs|এমবিবিএস|bds|medical)/.test(reqEdu)) eduEligible = hasMbbs;
@@ -655,49 +693,135 @@ export const candidateService = {
         }
         if (!eduEligible) return null;
 
-        let score = 30;
+        const placeholderPenalty = isGibberishOrTest(job.titleBn || job.title, job.organization);
+        const hasRealDetails = Boolean(
+          !placeholderPenalty &&
+          (job.officialPdfUrl || job.sourceUrl || positionsArr.some((p) => p?.title || p?.name))
+        );
+
+        let score = 20;
         const reasons: string[] = [];
+        const gaps: string[] = [];
         let skillMatched = false;
         let eduMatched = false;
+        let locationMatched = false;
 
+        // 1. Age score (up to 15)
         if (ageObj) {
           score += 15;
           reasons.push(`বয়সসীমা (${minAge}-${maxAllowed} বছর) পূরণ হয়েছে`);
+        } else {
+          score += 5;
+          gaps.push('জন্মতারিখ যুক্ত করলে বয়সের যোগ্যতা যাচাই হবে');
         }
 
-        if (isAllDistricts || (userDistrict && jobDistricts.includes(userDistrict))) {
-          score += 20;
-          reasons.push('জেলার যোগ্যতা মিলেছে');
+        // 2. Education score (up to 25)
+        let eduScore = 40;
+        if (userEduList.length > 0 && eduEligible) {
+          const isSpecificEdu = Boolean(reqEdu && !/বিজ্ঞপ্তি|যেকোনো/.test(reqEdu));
+          score += isSpecificEdu ? 25 : 18;
+          eduScore = isSpecificEdu ? 100 : 80;
+          eduMatched = true;
+          reasons.push('শিক্ষাগত যোগ্যতা মিলেছে');
+        } else {
+          score += 8;
+          gaps.push('প্রোফাইলে শিক্ষাগত যোগ্যতা যুক্ত করুন');
         }
 
-        if (prefCategories.length > 0 && prefCategories.some((c) => jobBlob.includes(c))) {
+        // 3. Location score (up to 15)
+        const targetDistricts = Array.from(new Set([userDistrict, ...prefDistricts].filter(Boolean)));
+        const exactLocationHit = targetDistricts.some(
+          (dist) =>
+            (!isAllDistricts && jobDistricts.includes(dist)) ||
+            String(job.organization || '').toLowerCase().includes(dist) ||
+            titleCheck.includes(dist)
+        );
+        const divisionHit = Boolean(userDivision && jobBlob.includes(userDivision));
+        let locScore = 60;
+        if (exactLocationHit || divisionHit) {
+          score += 15;
+          locScore = 100;
+          locationMatched = true;
+          reasons.push(`পছন্দের লোকেশন (${candidate.district || prefDistricts[0] || candidate.division}) মিলেছে`);
+        } else if (isAllDistricts) {
           score += 10;
+          locScore = 80;
+          reasons.push('সকল জেলার প্রার্থী আবেদন করতে পারবেন');
+        }
+
+        // 4. Skills & Preferred Job Title score (up to 25)
+        const allSkillTerms = Array.from(new Set([...candidateSkills, ...prefJobTitles]));
+        const matchedSkills = allSkillTerms.filter((sk) => sk.length >= 2 && jobBlob.includes(sk));
+        let skillsScore = 0;
+        if (matchedSkills.length > 0) {
+          const pts = Math.min(25, 13 + matchedSkills.length * 6);
+          score += pts;
+          skillsScore = Math.min(100, Math.round((pts / 25) * 100));
+          skillMatched = true;
+          reasons.push(`দক্ষতা/পদবী মিলেছে: ${matchedSkills.slice(0, 3).join(', ')}`);
+        } else if (allSkillTerms.length === 0) {
+          gaps.push('প্রোফাইলে স্কিল যোগ করলে স্কিল-ভিত্তিক ম্যাচ পাবেন');
+        }
+
+        // 5. Category Preference score (up to 10)
+        const catMatched =
+          prefCategories.length > 0 &&
+          prefCategories.some((c) => catSlug.includes(c) || catLabel.toLowerCase().includes(c) || jobBlob.includes(c));
+        let catScore = 50;
+        if (catMatched) {
+          score += 10;
+          catScore = 100;
           reasons.push('পছন্দের ক্যাটাগরির সাথে মিলেছে');
         }
 
-        const matchedSkills = candidateSkills.filter((sk) => sk.length >= 2 && jobBlob.includes(sk));
-        if (matchedSkills.length > 0) {
-          score += Math.min(25, 10 + matchedSkills.length * 5);
-          skillMatched = true;
-          reasons.push(`দক্ষতা মিলেছে: ${matchedSkills.slice(0, 3).join(', ')}`);
+        // 6. Experience score (up to 10)
+        let expScore = 40;
+        if (candidateExperiences.length > 0) {
+          const expHit = candidateExperiences.some((ex) => {
+            const k = String(ex?.designation || ex?.role || ex?.organization || '').toLowerCase().trim();
+            return k.length >= 3 && jobBlob.includes(k);
+          });
+          score += expHit ? 10 : 5;
+          expScore = expHit ? 100 : 65;
+          if (expHit) reasons.push('কাজের অভিজ্ঞতার সাথে সামঞ্জস্যপূর্ণ');
         }
 
-        if (userEduList.length > 0 && eduEligible) {
-          score += 20;
-          eduMatched = true;
-          reasons.push('শিক্ষাগত যোগ্যতা মিলেছে');
+        // 7. Real circular quality vs placeholder/test penalty & user feedback
+        if (placeholderPenalty) {
+          score -= 40;
+          gaps.push('সার্কুলারের তথ্য অসম্পূর্ণ / টেস্ট এন্ট্রি');
+        } else if (hasRealDetails) {
+          score += 5;
         }
+        if (feedbackMap[job.id] === 'RELEVANT') score += 6;
+        if (feedbackMap[job.id] === 'NOT_RELEVANT') score -= 15;
 
         if (reasons.length === 0) {
           reasons.push('চলমান প্রকাশিত বিজ্ঞপ্তি');
         }
 
-        const positionsArr = Array.isArray(job.positions) ? (job.positions as any[]) : [];
         const firstPos = positionsArr[0] || {};
-        const overallScore = Math.min(100, score);
-        const eligibilityStatus = !((candidate as any).dob || (candidate as any).dateOfBirth) || userEduList.length === 0
+        const overallScore = Math.max(0, Math.min(100, Math.round(score)));
+        const eligibilityStatus = !candidateDob || userEduList.length === 0
           ? 'NEEDS_MORE_INFORMATION'
           : 'MEETS_VERIFIED_REQUIREMENTS';
+
+        const diffMs = job.deadline ? new Date(job.deadline).getTime() - nowMs : 0;
+        const daysRemaining = job.deadline ? Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24))) : 30;
+        const deadlineStr = job.deadline ? new Date(job.deadline).toISOString().split('T')[0] : '২০২৬-১২-৩১';
+
+        const displayBand =
+          overallScore >= 90 ? 'EXCELLENT' : overallScore >= 75 ? 'STRONG' : overallScore >= 60 ? 'GOOD' : 'FAIR';
+        const displayBandBn =
+          overallScore >= 90 ? 'উৎকৃষ্ট' : overallScore >= 75 ? 'উপযুক্ত' : overallScore >= 60 ? 'ভালো' : 'আংশিক';
+        const displayBandColor =
+          overallScore >= 90
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            : overallScore >= 75
+            ? 'bg-blue-50 text-blue-700 border-blue-200'
+            : overallScore >= 60
+            ? 'bg-amber-50 text-amber-700 border-amber-200'
+            : 'bg-slate-100 text-slate-700 border-slate-200';
 
         const flatJob = {
           ...job,
@@ -705,48 +829,157 @@ export const candidateService = {
           slug: job.slug,
           title: job.titleBn || job.title,
           organization: job.organization,
-          deadline: job.deadline,
+          category: catSlug,
+          categoryLabel: catLabel,
+          districts: rawJobDistrict || 'সকল জেলা',
+          deadline: deadlineStr,
+          daysRemaining,
           officialFee: Number(job.officialFee),
+          govtFee: Number(job.officialFee),
           serviceFee: Number(job.serviceFee),
           vacancy: job.totalPositions,
-          salaryGrade: firstPos.salaryGrade || 'গ্রেড অনুযায়ী',
+          totalPosts: job.totalPositions,
+          salaryGrade: firstPos.salaryGrade || firstPos.grade || 'গ্রেড অনুযায়ী',
           matchScore: overallScore,
           matchReasons: reasons,
           skillMatched,
           eduMatched,
+          locationMatched,
+          isPlaceholder: placeholderPenalty,
         };
 
         return {
           ...flatJob,
           job: flatJob,
+          isSaved: false,
+          recommendationBadgeBn: displayBandBn,
           match: {
+            jobId: job.id,
+            candidateId,
             overallScore,
+            displayBand,
+            displayBandBn,
+            displayBandColor,
             eligibilityStatus,
-            matchReasonsBn: Array.isArray(reasons) ? reasons : [],
-            qualificationGapsBn: [],
-            displayBandBn:
-              overallScore >= 90
-                ? 'উৎকৃষ্ট'
-                : overallScore >= 75
-                ? 'উপযুক্ত'
-                : overallScore >= 60
-                ? 'ভালো'
-                : 'আংশিক',
+            eligibilityLabelBn:
+              eligibilityStatus === 'MEETS_VERIFIED_REQUIREMENTS'
+                ? 'সকল প্রাথমিক শর্ত পূরণ হয়েছে'
+                : 'আরও প্রোফাইল তথ্য প্রয়োজন',
+            eligibilityBadgeColor:
+              eligibilityStatus === 'MEETS_VERIFIED_REQUIREMENTS'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-amber-50 text-amber-700 border-amber-200',
+            breakdown: {
+              education: { effectiveWeight: 25, score: eduScore, detailsBn: rawEligEdu || positionsEdu || 'বিজ্ঞপ্তি অনুযায়ী' },
+              skills: {
+                effectiveWeight: 25,
+                score: skillsScore,
+                detailsBn: matchedSkills.length > 0 ? `মিলেছে: ${matchedSkills.slice(0, 3).join(', ')}` : 'দক্ষতার সরাসরি ম্যাচ পাওয়া যায়নি',
+              },
+              experience: {
+                effectiveWeight: 10,
+                score: expScore,
+                detailsBn: candidateExperiences.length > 0 ? `${candidateExperiences.length}টি অভিজ্ঞতা বিবেচিত` : 'ফ্রেশার / অভিজ্ঞতা যুক্ত নেই',
+              },
+              location: { effectiveWeight: 15, score: locScore, detailsBn: rawJobDistrict || 'সকল জেলা' },
+              category: { effectiveWeight: 10, score: catScore, detailsBn: catLabel },
+              salary: { effectiveWeight: 15, score: 80, detailsBn: firstPos.salary || 'জাতীয় বেতন স্কেল অনুযায়ী' },
+              employmentType: { effectiveWeight: 0, score: 100, detailsBn: 'পূর্ণকালীন' },
+              organizationType: { effectiveWeight: 0, score: 100, detailsBn: catLabel },
+            },
+            matchReasonsBn: reasons,
+            qualificationGapsBn: gaps,
+            missingProfileFields: [],
+            scoringVersion: 'v2.1-smart',
+            calculatedAt: new Date().toISOString(),
           },
         };
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
 
     const filtered = scoredJobs
-      .filter((j) => j.matchScore >= minScore)
-      .sort((a, b) => b.matchScore - a.matchScore);
+      .filter((j) => j.match.overallScore >= minScore)
+      .sort((a, b) => {
+        if (a.isPlaceholder !== b.isPlaceholder) return a.isPlaceholder ? 1 : -1;
+        if (b.match.overallScore !== a.match.overallScore) {
+          return b.match.overallScore - a.match.overallScore;
+        }
+        return new Date(b.job.createdAt).getTime() - new Date(a.job.createdAt).getTime();
+      });
+
+    const missingFieldsBn: string[] = [];
+    if (!candidateDob) missingFieldsBn.push('জন্মতারিখ');
+    if (userEduList.length === 0) missingFieldsBn.push('শিক্ষাগত যোগ্যতা');
+    if (candidateSkills.length === 0) missingFieldsBn.push('স্কিল');
+    if (candidateExperiences.length === 0) missingFieldsBn.push('অভিজ্ঞতা');
+    if (prefCategories.length === 0) missingFieldsBn.push('ক্যারিয়ার পছন্দ');
+    if (!userDistrict) missingFieldsBn.push('নিজ জেলা');
+
+    const filledSections = 6 - missingFieldsBn.length;
+    const completenessPct = Math.round((filledSections / 6) * 100);
 
     return {
+      candidateId,
+      generatedAt: new Date().toISOString(),
+      profileCompleteness: {
+        percentage: completenessPct,
+        isComplete: completenessPct >= 80,
+        sections: {
+          personal: Boolean(candidateDob),
+          education: userEduList.length > 0,
+          skills: candidateSkills.length > 0,
+          experience: candidateExperiences.length > 0,
+          careerPreferences: prefCategories.length > 0,
+          location: Boolean(userDistrict),
+        },
+        missingFieldsBn,
+        recommendationTipBn: missingFieldsBn.length > 0 ? `আরও ভালো ম্যাচের জন্য যুক্ত করুন: ${missingFieldsBn.join(', ')}` : 'আপনার প্রোফাইল সম্পূর্ণ',
+      },
+      totalEligibleMatches: filtered.length,
+      excellentMatchesCount: filtered.filter((j) => j.match.overallScore >= 90).length,
+      strongMatchesCount: filtered.filter((j) => j.match.overallScore >= 75 && j.match.overallScore < 90).length,
       recommendations: filtered.slice(0, limit),
-      bestMatches: filtered.slice(0, Math.min(8, limit)),
+      bestMatches: filtered.slice(0, Math.min(12, limit)),
       skillsMatches: filtered.filter((j) => j.skillMatched).slice(0, limit),
       educationMatches: filtered.filter((j) => j.eduMatched).slice(0, limit),
+      locationMatches: filtered.filter((j) => j.locationMatched).slice(0, limit),
+      closingSoonMatches: filtered.filter((j) => j.job.daysRemaining >= 0 && j.job.daysRemaining <= 7).slice(0, limit),
+      recentlyPublishedMatches: [...filtered]
+        .sort((a, b) => new Date(b.job.createdAt).getTime() - new Date(a.job.createdAt).getTime())
+        .slice(0, Math.min(12, limit)),
     };
+  },
+
+  saveRecommendationFeedback: async (
+    candidateId: string,
+    payload: { jobId: string; action: 'RELEVANT' | 'NOT_RELEVANT' | 'HIDDEN' | 'ALREADY_APPLIED' | 'NOT_INTERESTED' }
+  ) => {
+    const candidate = await prisma.candidate.findUnique({
+      where: { id: candidateId },
+      select: { careerPreferences: true },
+    });
+    if (!candidate) throw new AppError(status.NOT_FOUND, 'প্রার্থী অ্যাকাউন্ট পাওয়া যায়নি।');
+    const existingPrefs =
+      candidate.careerPreferences && typeof candidate.careerPreferences === 'object'
+        ? (candidate.careerPreferences as Record<string, any>)
+        : {};
+    const existingFeedback =
+      existingPrefs.recommendationFeedback && typeof existingPrefs.recommendationFeedback === 'object'
+        ? existingPrefs.recommendationFeedback
+        : {};
+    await prisma.candidate.update({
+      where: { id: candidateId },
+      data: {
+        careerPreferences: {
+          ...existingPrefs,
+          recommendationFeedback: {
+            ...existingFeedback,
+            [payload.jobId]: payload.action,
+          },
+        },
+      },
+    });
+    return { success: true };
   },
 
   getJobReminders: async (candidateId: string) => {
