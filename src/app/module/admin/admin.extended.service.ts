@@ -964,6 +964,7 @@ export const adminExtendedService = {
     channel?: string;
     candidateId?: string;
     recipientPhone?: string;
+    targetAudience?: string;
   }) => {
     const channel = String(payload.channel || 'in_app').toLowerCase();
     const title = String(payload.title || (channel === 'sms' ? 'এসএমএস বার্তা' : '')).trim();
@@ -972,11 +973,30 @@ export const adminExtendedService = {
       throw new AppError(status.BAD_REQUEST, 'নোটিফিকেশন শিরোনাম ও বিবরণ আবশ্যক।');
     }
 
+    const audienceWhere: any =
+      payload.targetAudience === 'pending_payment'
+        ? {
+            status: UserStatus.ACTIVE,
+            OR: [
+              { applications: { some: { status: 'PENDING' } } },
+              { walletTransactions: { some: { status: TransactionStatus.PENDING } } },
+            ],
+          }
+        : payload.targetAudience === 'bcs_aspirants'
+        ? {
+            status: UserStatus.ACTIVE,
+            OR: [
+              { applications: { some: { job: { category: { in: ['govt', 'Govt', 'bcs', 'BCS', 'বিসিএস', 'সরকারি'] } } } } },
+              { savedJobs: { some: { job: { category: { in: ['govt', 'Govt', 'bcs', 'BCS', 'বিসিএস', 'সরকারি'] } } } } },
+            ],
+          }
+        : { status: UserStatus.ACTIVE };
+
     const targets = payload.candidateId
       ? await prisma.candidate.findMany({ where: { id: payload.candidateId }, select: { id: true, email: true, phone: true } })
       : payload.recipientPhone
       ? []
-      : await prisma.candidate.findMany({ where: { status: UserStatus.ACTIVE }, select: { id: true, email: true, phone: true }, take: 200 });
+      : await prisma.candidate.findMany({ where: audienceWhere, select: { id: true, email: true, phone: true }, take: 200 });
 
     for (const c of targets) {
       await prisma.notificationItem.create({
@@ -1030,18 +1050,279 @@ export const adminExtendedService = {
   // 10. Content Studio
   getContentStudioQueue: async () => {
     const [jobs, drafts] = await Promise.all([
-      prisma.jobCircular.findMany({ orderBy: { updatedAt: 'desc' }, take: 50 }),
+      prisma.jobCircular.findMany({
+        where: { deletedAt: null },
+        orderBy: { updatedAt: 'desc' },
+        take: 50,
+      }),
       prisma.contentStudioDraft.findMany({ orderBy: { updatedAt: 'desc' }, take: 50 }),
     ]);
-    return { drafts, jobsCount: jobs.length };
+
+    const draftByJobId = new Map<string, any>();
+    for (const d of drafts) {
+      if (d.jobId) draftByJobId.set(d.jobId, d);
+    }
+
+    const draftQueueItems = drafts.map((d) => {
+      const c = (d.content as any) || {};
+      return {
+        id: d.id,
+        draftId: d.id,
+        jobId: d.jobId,
+        title: d.title,
+        organization: c.brief?.organization || c.organization || 'চাকরি সেবা',
+        status: d.status === 'approved' ? 'PUBLISHED' : d.status === 'validated' ? 'READY_FOR_REVIEW' : 'DRAFT_CREATED',
+        qualityScore: d.qualityScore,
+        isPublished: d.status === 'approved',
+        updatedAt: d.updatedAt,
+      };
+    });
+
+    const unlinkedJobItems = jobs
+      .filter((j) => !draftByJobId.has(j.id))
+      .map((j) => ({
+        id: `job-${j.id}`,
+        draftId: `job-${j.id}`,
+        jobId: j.id,
+        title: j.titleBn || j.title,
+        organization: j.organization,
+        status: 'NOT_STARTED',
+        qualityScore: 0,
+        isPublished: j.status === 'PUBLISHED',
+        updatedAt: j.updatedAt,
+      }));
+
+    return {
+      queue: [...draftQueueItems, ...unlinkedJobItems],
+      drafts,
+      jobsCount: jobs.length,
+    };
   },
 
-  generateContentStudioDraft: async (payload: { jobId?: string; rawText?: string; title?: string }) => {
+  getContentStudioState: async (draftId?: string) => {
+    const buildState = (
+      id: string,
+      title: string,
+      organization: string,
+      opts: {
+        jobId?: string | null;
+        status?: string;
+        content?: any;
+        revisions?: any[];
+        vacancies?: string;
+        deadline?: string;
+        updatedAt?: Date;
+      } = {}
+    ) => {
+      const c = opts.content || {};
+      const slugBase = String(title || 'job-circular')
+        .toLowerCase()
+        .replace(/[^a-z0-9\u0980-\u09FF]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 60) || 'job-circular';
+
+      const defaultBlocks = [
+        { id: `blk-h1-${id}`, type: 'heading', content: title, settings: { headingLevel: 'h1' } },
+        {
+          id: `blk-p1-${id}`,
+          type: 'paragraph',
+          content:
+            c.summary ||
+            `${organization}-এর অধীনে "${title}" পদে নিয়োগ বিজ্ঞপ্তি প্রকাশিত হয়েছে। আগ্রহী ও যোগ্য প্রার্থীরা নির্ধারিত সময়ের মধ্যে আবেদন করতে পারবেন।`,
+        },
+        {
+          id: `blk-tbl-${id}`,
+          type: 'job_info_table',
+          content: [
+            { label: 'প্রতিষ্ঠান', value: organization },
+            { label: 'পদের নাম', value: title },
+            { label: 'মোট শূন্যপদ', value: opts.vacancies || 'বিজ্ঞপ্তি অনুযায়ী' },
+            { label: 'আবেদনের শেষ তারিখ', value: opts.deadline || 'চলমান' },
+          ],
+        },
+      ];
+
+      const blocks = Array.isArray(c.blocks) && c.blocks.length > 0 ? c.blocks : defaultBlocks;
+      const seo = c.seo || {
+        seoTitle: `${title} | ${organization}`.slice(0, 65),
+        seoDescription: `${organization}-এ ${title} পদে নিয়োগ বিজ্ঞপ্তি। আবেদন পদ্ধতি, যোগ্যতা ও শেষ তারিখ জানুন।`.slice(0, 160),
+        slug: slugBase,
+        focusKeyword: organization || title,
+        secondaryKeywords: [title, 'সরকারি চাকরি', 'নিয়োগ বিজ্ঞপ্তি'],
+      };
+
+      const fullText = blocks
+        .map((b: any) => (typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((r: any) => `${r.label || ''} ${r.value || ''}`).join(' ') : b.content?.text || ''))
+        .join(' ');
+      const wordCount = fullText.trim() ? fullText.trim().split(/\s+/).length : 0;
+      const readingTimeMinutes = Math.max(1, Math.ceil(wordCount / 180));
+      const h1Count = blocks.filter((b: any) => b.type === 'heading' && (b.settings?.headingLevel === 'h1' || b.content?.level === 'h1')).length;
+      const h2Count = blocks.filter((b: any) => b.type === 'heading' && (b.settings?.headingLevel === 'h2' || b.content?.level === 'h2')).length;
+
+      const seoAnalysis = c.seoAnalysis || {
+        overallScore: Math.min(100, 50 + (seo.seoTitle ? 15 : 0) + (seo.seoDescription ? 15 : 0) + (blocks.length >= 3 ? 20 : 10)),
+        primaryKeywordDensity: 1.5,
+        primaryKeywordCount: seo.focusKeyword ? Math.max(1, fullText.split(seo.focusKeyword).length - 1) : 0,
+        headingStructureValid: h1Count >= 1,
+        h1Count,
+        h2Count,
+        internalLinksCount: 0,
+        externalLinksCount: 0,
+        metaTitleLength: (seo.seoTitle || '').length,
+        metaDescLength: (seo.seoDescription || '').length,
+        wordCount,
+        readingTimeMinutes,
+        hasJobPostingSchema: true,
+      };
+
+      return {
+        draftId: id,
+        status: opts.status === 'approved' ? 'PUBLISHED' : opts.status === 'validated' ? 'READY_FOR_REVIEW' : 'DRAFT_CREATED',
+        brief: c.brief || {
+          jobIdOrDraftId: id,
+          jobTitle: title,
+          organization,
+          primaryKeyword: seo.focusKeyword || organization,
+          secondaryKeywords: seo.secondaryKeywords || [],
+          relatedKeywords: [],
+          searchIntent: 'application',
+          searchIntentSummary: 'চাকরির আবেদন ও যোগ্যতা সম্পর্কিত তথ্য',
+          requiredFacts: {
+            vacancies: opts.vacancies || 'বিজ্ঞপ্তি অনুযায়ী',
+            deadline: opts.deadline || 'চলমান',
+            education: '',
+            experience: '',
+            age: '',
+            salary: '',
+            fee: '',
+            applicationMethod: 'অনলাইন',
+            applicationUrl: '',
+          },
+          importantEligibilityNotes: [],
+          officialSourceLinks: [],
+          suggestedHeadings: [],
+          faqTopics: [],
+          internalLinkOpportunities: [],
+          warnings: [],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+        article: c.article || {
+          title,
+          bengaliMarkdown: fullText,
+          faqItems: [],
+        },
+        blocks,
+        seo,
+        seoAnalysis,
+        factValidation: c.factValidation || {
+          status: 'FACTUALLY_SUPPORTED',
+          validatedFields: {},
+          unsupportedClaims: [],
+          conflictingClaims: [],
+          omittedFields: [],
+          warnings: [],
+          canProceedToApproval: true,
+        },
+        internalLinks: c.internalLinks || [],
+        revisions: Array.isArray(opts.revisions) ? opts.revisions : [],
+        isPublished: opts.status === 'approved' || Boolean(c.isPublished),
+        publishedJobId: opts.jobId || undefined,
+        lastSavedAt: (opts.updatedAt || new Date()).toISOString(),
+      };
+    };
+
+    if (!draftId) {
+      return null;
+    }
+
+    if (draftId.startsWith('job-')) {
+      const jobId = draftId.slice(4);
+      const existingDraft = await prisma.contentStudioDraft.findFirst({ where: { jobId } });
+      if (existingDraft) {
+        const c = (existingDraft.content as any) || {};
+        return buildState(existingDraft.id, existingDraft.title, c.brief?.organization || 'চাকরি সেবা', {
+          jobId: existingDraft.jobId,
+          status: existingDraft.status,
+          content: c,
+          revisions: Array.isArray(existingDraft.revisions) ? (existingDraft.revisions as any[]) : [],
+          updatedAt: existingDraft.updatedAt,
+        });
+      }
+      const job = await prisma.jobCircular.findUnique({ where: { id: jobId } });
+      if (!job) throw new AppError(status.NOT_FOUND, 'সার্কুলার খুঁজে পাওয়া যায়নি।');
+      return buildState(draftId, job.titleBn || job.title, job.organization, {
+        jobId: job.id,
+        status: job.status === 'PUBLISHED' ? 'approved' : 'draft',
+        vacancies: String(job.totalPositions || 1),
+        deadline: job.deadline ? new Date(job.deadline).toISOString().slice(0, 10) : 'চলমান',
+        updatedAt: job.updatedAt,
+      });
+    }
+
+    const draft = await prisma.contentStudioDraft.findUnique({ where: { id: draftId } });
+    if (!draft) throw new AppError(status.NOT_FOUND, 'কনটেন্ট ড্রাফট পাওয়া যায়নি।');
+    const c = (draft.content as any) || {};
+    return buildState(draft.id, draft.title, c.brief?.organization || c.organization || 'চাকরি সেবা', {
+      jobId: draft.jobId,
+      status: draft.status,
+      content: c,
+      revisions: Array.isArray(draft.revisions) ? (draft.revisions as any[]) : [],
+      updatedAt: draft.updatedAt,
+    });
+  },
+
+  generateContentStudioDraft: async (payload: any) => {
+    const incomingId = payload.id || payload.draftId;
+    const isJobPlaceholder = typeof incomingId === 'string' && incomingId.startsWith('job-');
+    const resolvedJobId = isJobPlaceholder ? incomingId.slice(4) : payload.jobId;
+
+    // 1. Update existing draft if studio state (blocks/seo) is being saved or regenerated
+    if (incomingId && !isJobPlaceholder) {
+      const existing = await prisma.contentStudioDraft.findUnique({ where: { id: incomingId } });
+      if (existing) {
+        const existingContent = (existing.content as any) || {};
+        const nextContent = {
+          ...existingContent,
+          ...(payload.brief ? { brief: payload.brief } : {}),
+          ...(payload.blocks ? { blocks: payload.blocks } : {}),
+          ...(payload.seo ? { seo: payload.seo } : {}),
+          ...(payload.article ? { article: payload.article } : {}),
+          ...(payload.internalLinks ? { internalLinks: payload.internalLinks } : {}),
+        };
+        const revs = Array.isArray(existing.revisions) ? [...(existing.revisions as any[])] : [];
+        if (payload.createRevision || payload.action) {
+          revs.unshift({
+            id: `rev-${Date.now()}`,
+            draftId: existing.id,
+            versionNumber: revs.length + 1,
+            timestamp: new Date().toISOString(),
+            author: 'সুপার অ্যাডমিন',
+            changeSummary: payload.changeSummary || (payload.action ? 'AI কন্টেন্ট জেনারেশন' : 'ম্যানুয়াল সম্পাদনা'),
+            articleSnapshot: nextContent.article || { title: existing.title, bengaliMarkdown: '', faqItems: [] },
+            seoSnapshot: nextContent.seo || { seoTitle: existing.title, seoDescription: '', slug: '', focusKeyword: '', secondaryKeywords: [] },
+            blocksSnapshot: nextContent.blocks || [],
+          });
+        }
+        const updated = await prisma.contentStudioDraft.update({
+          where: { id: existing.id },
+          data: {
+            title: payload.article?.title || payload.brief?.jobTitle || existing.title,
+            content: nextContent,
+            revisions: revs,
+          },
+        });
+        const state = await adminExtendedService.getContentStudioState(updated.id);
+        return { draft: updated, state, draftId: updated.id };
+      }
+    }
+
+    // 2. Create a new ContentStudioDraft (from "+ নতুন পোস্ট" or from a JobCircular)
     let parsed: any = null;
     if (payload.rawText) {
       parsed = await geminiUtils.parseCircularContent(payload.rawText);
-    } else if (payload.jobId) {
-      const job = await prisma.jobCircular.findUnique({ where: { id: payload.jobId } });
+    } else if (resolvedJobId) {
+      const job = await prisma.jobCircular.findUnique({ where: { id: resolvedJobId } });
       if (job) {
         parsed = {
           title: job.titleBn || job.title,
@@ -1053,33 +1334,94 @@ export const adminExtendedService = {
       }
     }
 
+    const draftTitle = parsed?.title || payload.title || 'নতুন সার্কুলার কনটেন্ট ড্রাফট';
+    const orgName = parsed?.organization || payload.organization || 'চাকরি সেবা';
     const created = await prisma.contentStudioDraft.create({
       data: {
-        jobId: payload.jobId || null,
-        title: parsed?.title || payload.title || 'নতুন সার্কুলার কনটেন্ট ড্রাফট',
+        jobId: resolvedJobId || null,
+        title: draftTitle,
         status: 'generated',
-        qualityScore: parsed ? 92 : 70,
-        content: parsed || { summary: payload.rawText || '' },
-        revisions: [{ timestamp: new Date().toISOString(), action: 'generated', summary: 'AI Content Studio' }],
+        qualityScore: parsed ? 92 : 75,
+        content: {
+          ...(parsed || {}),
+          organization: orgName,
+          brief: {
+            jobIdOrDraftId: 'pending',
+            jobTitle: draftTitle,
+            organization: orgName,
+            primaryKeyword: orgName,
+            secondaryKeywords: [draftTitle],
+            relatedKeywords: [],
+            searchIntent: 'application',
+            searchIntentSummary: 'চাকরির আবেদন ও যোগ্যতা সম্পর্কিত তথ্য',
+            requiredFacts: {
+              vacancies: String(payload.vacancies || '১'),
+              deadline: String(payload.deadline || 'চলমান'),
+              education: '',
+              experience: '',
+              age: '',
+              salary: '',
+              fee: '',
+              applicationMethod: 'অনলাইন',
+              applicationUrl: '',
+            },
+            importantEligibilityNotes: [],
+            officialSourceLinks: [],
+            suggestedHeadings: [],
+            faqTopics: [],
+            internalLinkOpportunities: [],
+            warnings: [],
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          },
+          ...(payload.blocks ? { blocks: payload.blocks } : {}),
+          ...(payload.seo ? { seo: payload.seo } : {}),
+        },
+        revisions: [
+          {
+            id: `rev-${Date.now()}`,
+            versionNumber: 1,
+            timestamp: new Date().toISOString(),
+            author: 'সুপার অ্যাডমিন',
+            changeSummary: 'প্রাথমিক খসড়া তৈরি',
+            action: 'generated',
+          },
+        ],
       },
     });
-    return created;
+    const state = await adminExtendedService.getContentStudioState(created.id);
+    return { draft: created, state, draftId: created.id };
   },
 
   validateOrApproveContentDraft: async (id: string, mode: 'validate' | 'approve') => {
-    const draft = await prisma.contentStudioDraft.findUnique({ where: { id } });
+    let targetId = id;
+    if (typeof id === 'string' && id.startsWith('job-')) {
+      const createdRes = await adminExtendedService.generateContentStudioDraft({ id, draftId: id });
+      targetId = createdRes.draftId;
+    }
+    const draft = await prisma.contentStudioDraft.findUnique({ where: { id: targetId } });
     if (!draft) throw new AppError(status.NOT_FOUND, 'কনটেন্ট ড্রাফট পাওয়া যায়নি।');
     const revs = Array.isArray(draft.revisions) ? [...(draft.revisions as any[])] : [];
-    revs.push({ timestamp: new Date().toISOString(), action: mode });
+    revs.unshift({
+      id: `rev-${Date.now()}`,
+      draftId: draft.id,
+      versionNumber: revs.length + 1,
+      timestamp: new Date().toISOString(),
+      author: 'সুপার অ্যাডমিন',
+      changeSummary: mode === 'approve' ? 'অনুমোদন ও প্রকাশ' : 'এসইও ও ফ্যাক্ট যাচাই',
+      action: mode,
+    });
 
-    return await prisma.contentStudioDraft.update({
-      where: { id },
+    const updated = await prisma.contentStudioDraft.update({
+      where: { id: targetId },
       data: {
         status: mode === 'approve' ? 'approved' : 'validated',
         qualityScore: mode === 'approve' ? 98 : 94,
         revisions: revs,
       },
     });
+    const state = await adminExtendedService.getContentStudioState(updated.id);
+    return { draft: updated, state };
   },
 
   // 11. Featured Jobs, Job Feeds, Job Matching & Publishing

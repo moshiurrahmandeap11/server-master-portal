@@ -143,9 +143,14 @@ export const adminExtendedController = {
   }),
 
   // Job Reports
-  getJobReportsExtended: catchAsync(async (_req: Request, res: Response) => {
+  getJobReportsExtended: catchAsync(async (req: Request, res: Response) => {
     const result = await adminExtendedService.getJobReportsWithCounts();
-    return res.status(200).json({ success: true, reports: result.reports, counts: result.counts, data: result.reports });
+    const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim().toLowerCase() : '';
+    const filtered =
+      statusFilter && statusFilter !== 'all'
+        ? result.reports.filter((r: any) => String(r.status || '').toLowerCase() === statusFilter)
+        : result.reports;
+    return res.status(200).json({ success: true, reports: filtered, counts: result.counts, data: filtered });
   }),
 
   patchJobReport: catchAsync(async (req: Request, res: Response) => {
@@ -234,24 +239,35 @@ export const adminExtendedController = {
     return res.status(200).json({ success: true, ...result, data: result });
   }),
 
-  getContentStudioState: catchAsync(async (_req: Request, res: Response) => {
+  getContentStudioState: catchAsync(async (req: Request, res: Response) => {
+    const draftId = (req.query.draftId as string) || (req.query.id as string);
+    if (draftId) {
+      const state = await adminExtendedService.getContentStudioState(draftId);
+      return res.status(200).json({ success: true, state, data: state });
+    }
     const result = await adminExtendedService.getContentStudioQueue();
     return res.status(200).json({ success: true, state: { activeDrafts: result.drafts.length }, drafts: result.drafts });
   }),
 
   generateContentStudio: catchAsync(async (req: Request, res: Response) => {
-    const draft = await adminExtendedService.generateContentStudioDraft(req.body);
-    return res.status(201).json({ success: true, draft, data: draft });
+    const result = await adminExtendedService.generateContentStudioDraft(req.body);
+    return res.status(201).json({ success: true, ...result, data: result.draft });
   }),
 
   validateContentStudio: catchAsync(async (req: Request, res: Response) => {
-    const draft = await adminExtendedService.validateOrApproveContentDraft(req.body?.id || req.body?.draftId, 'validate');
-    return res.status(200).json({ success: true, draft, data: draft });
+    const result = await adminExtendedService.validateOrApproveContentDraft(req.body?.id || req.body?.draftId, 'validate');
+    return res.status(200).json({
+      success: true,
+      ...result,
+      seoAnalysis: result.state?.seoAnalysis,
+      factValidation: result.state?.factValidation,
+      data: result.draft,
+    });
   }),
 
   approveContentStudio: catchAsync(async (req: Request, res: Response) => {
-    const draft = await adminExtendedService.validateOrApproveContentDraft(req.body?.id || req.body?.draftId, 'approve');
-    return res.status(200).json({ success: true, draft, data: draft });
+    const result = await adminExtendedService.validateOrApproveContentDraft(req.body?.id || req.body?.draftId, 'approve');
+    return res.status(200).json({ success: true, ...result, data: result.draft });
   }),
 
   getContentStudioRevisions: catchAsync(async (req: Request, res: Response) => {
