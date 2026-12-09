@@ -169,10 +169,25 @@ export const adminExtendedService = {
 
   updateCandidateByAdmin: async (candidateId: string, data: any) => {
     const updateData: any = {};
-    for (const k of ['name', 'nameBn', 'phone', 'district', 'division', 'adminNote', 'isEmailVerified', 'isVerified', 'role', 'status']) {
+    const allowedFields = [
+      'name', 'nameBn', 'phone', 'district', 'division', 'adminNote',
+      'isEmailVerified', 'isVerified', 'role', 'status',
+      'fatherName', 'fatherNameBn', 'motherName', 'motherNameBn',
+      'fatherNid', 'motherNid', 'dob', 'gender', 'nid',
+      'address', 'permanentAddress', 'sameAsPresentAddress',
+      'maritalStatus', 'religion', 'nationality', 'quota',
+      'careerObjective', 'professionalSummary', 'currentPosition',
+    ];
+    for (const k of allowedFields) {
       if (data[k] !== undefined) {
         updateData[k] = k === 'status' ? String(data[k]).toUpperCase() : data[k];
       }
+    }
+    if (data.nidNumber !== undefined && updateData.nid === undefined) {
+      updateData.nid = data.nidNumber;
+    }
+    if (data.presentAddress !== undefined && updateData.address === undefined) {
+      updateData.address = data.presentAddress;
     }
 
     if (data.newPassword && String(data.newPassword).length >= 6) {
@@ -525,23 +540,29 @@ export const adminExtendedService = {
       return tb - ta;
     });
 
+    let filteredDocuments = documents.map((d) => ({
+      ...d,
+      itemType: 'document',
+      status: d.verificationStatus || (d.isVerified ? 'verified' : 'pending'),
+    }));
+    let filteredEducations = educations.map((e) => ({
+      ...e,
+      itemType: 'education',
+      status: e.verificationStatus || 'pending',
+    }));
+
     if (statusFilter && statusFilter !== 'all') {
-      const target = statusFilter.toUpperCase();
+      const raw = statusFilter.toUpperCase();
+      const target = raw === 'PENDING' ? 'PENDING_REVIEW' : raw;
       queue = queue.filter((q) => q.status === target);
+      filteredDocuments = filteredDocuments.filter((d) => toQueueStatus(d.verificationStatus, d.isVerified) === target);
+      filteredEducations = filteredEducations.filter((e) => toQueueStatus(e.verificationStatus) === target);
     }
 
     return {
       queue,
-      documents: documents.map((d) => ({
-        ...d,
-        itemType: 'document',
-        status: d.verificationStatus || (d.isVerified ? 'verified' : 'pending'),
-      })),
-      educations: educations.map((e) => ({
-        ...e,
-        itemType: 'education',
-        status: e.verificationStatus || 'pending',
-      })),
+      documents: filteredDocuments,
+      educations: filteredEducations,
     };
   },
 

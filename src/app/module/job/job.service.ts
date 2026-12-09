@@ -16,7 +16,7 @@ export const formatJobItem = (j: any) => {
     : 50;
   const totalPostsNum = Number(j.totalPositions) || Number(j.positions?.reduce((acc: number, p: any) => acc + (Number(p.posts) || 0), 0)) || 1;
   const minEdu = j.eligibility?.education || j.positions?.[0]?.minEducation || 'বিজ্ঞপ্তি অনুসারে';
-  const sal = j.positions?.[0]?.salary || 'জাতীয় পে স্কেল অনুযায়ী';
+  const sal = j.positions?.[0]?.salary || j.eligibility?.salary || 'জাতীয় পে স্কেল অনুযায়ী';
   const grd = j.eligibility?.grade || j.positions?.[0]?.grade || 'জাতীয় বেতন স্কেল';
   const catSlug = j.category?.slug || 'govt';
   const catLabel = j.category?.titleBn || 'সরকারি চাকরি';
@@ -53,7 +53,7 @@ export const formatJobItem = (j: any) => {
     ageCutOffDate: j.ageCutOffDate ?? eligObj.ageCutOffDate ?? '',
     districts: j.districts ?? eligObj.districts ?? 'সকল জেলা',
     circularPdfUrl: j.officialPdfUrl || (j.sourceUrl && /\.pdf(\?|$)/i.test(j.sourceUrl) ? j.sourceUrl : ''),
-    circularImage: j.circularImage || instrObj.circularImage || (/\.(png|jpe?g|webp)(\?|$)/i.test(String(j.officialPdfUrl || '')) ? j.officialPdfUrl : (j.bannerUrl || '')),
+    circularImage: j.circularImage || j.bannerUrl || instrObj.circularImage || (/\.(png|jpe?g|webp)(\?|$)/i.test(String(j.officialPdfUrl || '')) ? j.officialPdfUrl : ''),
     officialLink: j.sourceUrl || j.officialLink || j.organizationRel?.websiteUrl || '',
     logo: j.logo || instrObj.logo || j.bannerUrl || '',
     seoTitle: j.seoTitle || instrObj.seoTitle || '',
@@ -69,10 +69,10 @@ export const formatJobItem = (j: any) => {
       (typeof j.instructions === 'string' ? j.instructions : ''),
     applicationInstructions:
       j.applicationInstructions || instrObj.applicationInstructions || '',
-    requirements: j.requirements || instrObj.requirements || [],
-    documentsRequired: j.documentsRequired || instrObj.documentsRequired || [],
+    requirements: Array.isArray(j.requirements) ? j.requirements : Array.isArray(instrObj.requirements) ? instrObj.requirements : [],
+    documentsRequired: Array.isArray(j.documentsRequired) ? j.documentsRequired : Array.isArray(instrObj.documentsRequired) ? instrObj.documentsRequired : [],
     selectionProcess: j.selectionProcess || instrObj.selectionProcess || '',
-    faqItems: j.faqItems || instrObj.faqItems || [],
+    faqItems: Array.isArray(j.faqItems) ? j.faqItems : Array.isArray(instrObj.faqItems) ? instrObj.faqItems : [],
     smsPrefix: j.smsPrefix || instrObj.smsPrefix || '',
     smsFormat: j.smsFormat || instrObj.smsFormat || '',
     feeRange: j.feeRange || instrObj.feeRange || '',

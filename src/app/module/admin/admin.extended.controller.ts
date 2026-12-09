@@ -397,10 +397,15 @@ export const adminExtendedController = {
       return res.status(200).json({ success: true });
     }
     if (req.method === 'POST') {
+      const fromPath = String(req.body.fromPath ?? req.body.sourcePath ?? '').trim();
+      const toPath = String(req.body.toPath ?? req.body.targetPath ?? '').trim();
+      if (!fromPath || !toPath) {
+        return res.status(400).json({ success: false, error: 'fromPath এবং toPath উভয়ই আবশ্যক।' });
+      }
       const rule = await prisma.redirectRule.upsert({
-        where: { fromPath: String(req.body.fromPath) },
-        update: { toPath: String(req.body.toPath), statusCode: Number(req.body.statusCode || 301), isEnabled: req.body.isEnabled !== false },
-        create: { fromPath: String(req.body.fromPath), toPath: String(req.body.toPath), statusCode: Number(req.body.statusCode || 301), isEnabled: req.body.isEnabled !== false },
+        where: { fromPath },
+        update: { toPath, statusCode: Number(req.body.statusCode || 301), isEnabled: req.body.isEnabled !== false },
+        create: { fromPath, toPath, statusCode: Number(req.body.statusCode || 301), isEnabled: req.body.isEnabled !== false },
       });
       return res.status(201).json({ success: true, rule, data: rule });
     }

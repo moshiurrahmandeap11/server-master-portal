@@ -184,6 +184,7 @@ router.patch('/job-matching/config', adminExtendedController.updateMatchingConfi
 router.get('/job-matching/health', adminExtendedController.getMatchingConfig);
 router.post('/job-matching/rebuild', adminExtendedController.rebuildMatching);
 router.get('/publishing/queue', adminExtendedController.getPublishingData);
+router.get('/publishing/analytics', adminExtendedController.getPublishingData);
 router.post('/publishing/schedule', adminExtendedController.schedulePublishing);
 router.post('/publishing/publish', adminExtendedController.schedulePublishing);
 router.post('/publishing/unpublish', adminExtendedController.unpublishJob);

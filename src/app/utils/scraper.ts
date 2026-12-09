@@ -435,10 +435,20 @@ export const scraperEngine = {
       where: { isEnabled: true },
     });
 
-    const sourceIds =
-      enabledSources.length > 0
-        ? enabledSources.map((s) => s.id)
-        : OFFICIAL_PORTAL_SOURCES.map((s) => s.id);
+    if (enabledSources.length === 0) {
+      return {
+        sourceName: 'সক্রিয় কোনো সোর্স নেই (অটো-সিঙ্ক বন্ধ)',
+        sourceUrl: 'multi-source://official-portals',
+        sourcesChecked: 0,
+        foundCount: 0,
+        draftsCreated: 0,
+        newJobsAdded: 0,
+        updatedJobs: 0,
+        items: [],
+      };
+    }
+
+    const sourceIds = enabledSources.map((s) => s.id);
 
     const results = await Promise.allSettled(
       sourceIds.map((id) => scraperEngine.scrapeSource(id)),

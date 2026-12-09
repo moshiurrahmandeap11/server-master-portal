@@ -1,11 +1,67 @@
 import { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
+import net from 'net';
+import dns from 'dns/promises';
 import status from 'http-status';
 import { env } from '../../config/env';
 import { catchAsync } from '../../shared/catchAsync';
 import { sendResponse } from '../../shared/sendResponse';
 import { jobService } from './job.service';
+
+const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
+const MEDIA_FETCH_TIMEOUT_MS = 15000;
+
+function isPrivateOrReservedIp(rawIp: string): boolean {
+  const ip = rawIp.toLowerCase().replace(/^::ffff:/, '');
+  if (net.isIPv4(ip)) {
+    const parts = ip.split('.').map(Number);
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (net.isIPv6(ip)) {
+    if (ip === '::' || ip === '::1') return true;
+    if (ip.startsWith('fc') || ip.startsWith('fd')) return true;
+    if (ip.startsWith('fe8') || ip.startsWith('fe9') || ip.startsWith('fea') || ip.startsWith('feb')) return true;
+    if (ip.startsWith('ff')) return true;
+    return false;
+  }
+  return true;
+}
+
+async function validateExternalMediaUrl(rawUrl: string): Promise<URL> {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Unsupported protocol');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Credentials in URL not allowed');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw new Error('Internal hostname blocked');
+  }
+  if (net.isIP(host)) {
+    if (isPrivateOrReservedIp(host)) throw new Error('Private IP blocked');
+    return parsed;
+  }
+  const records = await dns.lookup(host, { all: true });
+  if (!records || records.length === 0) {
+    throw new Error('DNS resolution failed');
+  }
+  for (const rec of records) {
+    if (isPrivateOrReservedIp(rec.address)) {
+      throw new Error('Resolved private IP blocked');
+    }
+  }
+  return parsed;
+}
 
 export const jobController = {
   getAllJobs: catchAsync(async (req: Request, res: Response) => {
@@ -249,15 +305,32 @@ export const jobController = {
       return res.status(400).json({ success: false, message: 'অবৈধ মিডিয়া প্যারামিটার।' });
     }
 
-    // Serve local /api/uploads/media/<filename> safely without .pdf Content-Type so download managers (IDM) do not hijack inline rendering
-    if (target.includes('/uploads/media/')) {
-      const filename = path.basename(target.split('?')[0]);
-      const mediaDir = path.resolve(env.CHAKRI_UPLOAD_DIR, 'media');
-      const resolvedPath = path.resolve(mediaDir, filename);
-      if (!resolvedPath.startsWith(mediaDir) || !fs.existsSync(resolvedPath)) {
+    // Serve local public job media (/uploads/media/ or /uploads/circulars/) safely without .pdf Content-Type
+    const cleanTargetPath = target.split('?')[0].split('#')[0];
+    const matchedSubdir = cleanTargetPath.includes('/uploads/media/')
+      ? 'media'
+      : cleanTargetPath.includes('/uploads/circulars/')
+      ? 'circulars'
+      : null;
+
+    if (matchedSubdir) {
+      const filename = path.basename(cleanTargetPath);
+      if (!filename || filename === '.' || filename === '..') {
+        return res.status(400).json({ success: false, message: 'অবৈধ মিডিয়া ফাইল নাম।' });
+      }
+      const allowedDir = path.resolve(env.CHAKRI_UPLOAD_DIR, matchedSubdir);
+      const resolvedPath = path.resolve(allowedDir, filename);
+      if (!resolvedPath.startsWith(allowedDir + path.sep)) {
+        return res.status(403).json({ success: false, message: 'অননুমোদিত মিডিয়া পাথ।' });
+      }
+      const stat = await fs.promises.stat(resolvedPath).catch(() => null);
+      if (!stat || !stat.isFile()) {
         return res.status(404).json({ success: false, message: 'ফাইল পাওয়া যায়নি।' });
       }
-      const buffer = fs.readFileSync(resolvedPath);
+      if (stat.size > MAX_MEDIA_BYTES) {
+        return res.status(413).json({ success: false, message: 'ফাইলের আকার নির্ধারিত সীমার চেয়ে বড়।' });
+      }
+      const buffer = await fs.promises.readFile(resolvedPath);
       res.setHeader('Content-Type', 'application/octet-stream');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -265,15 +338,65 @@ export const jobController = {
     }
 
     if (/^https?:\/\//i.test(target)) {
-      const upstream = await fetch(target);
-      if (!upstream.ok) {
-        return res.status(404).json({ success: false, message: 'বাহ্যিক ফাইল লোড করা যায়নি।' });
+      let currentUrl = target;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), MEDIA_FETCH_TIMEOUT_MS);
+      try {
+        let upstream: globalThis.Response | null = null;
+        for (let hop = 0; hop < 3; hop++) {
+          const safeUrl = await validateExternalMediaUrl(currentUrl);
+          upstream = await fetch(safeUrl.toString(), {
+            redirect: 'manual',
+            signal: controller.signal,
+          });
+          if (upstream.status >= 300 && upstream.status < 400) {
+            const loc = upstream.headers.get('location');
+            if (!loc) break;
+            currentUrl = new URL(loc, safeUrl).toString();
+            continue;
+          }
+          break;
+        }
+
+        if (!upstream || !upstream.ok) {
+          return res.status(404).json({ success: false, message: 'বাহ্যিক ফাইল লোড করা যায়নি।' });
+        }
+
+        const contentLength = Number(upstream.headers.get('content-length') || 0);
+        if (contentLength > MAX_MEDIA_BYTES) {
+          return res.status(413).json({ success: false, message: 'ফাইলের আকার নির্ধারিত সীমার চেয়ে বড়।' });
+        }
+
+        const chunks: Uint8Array[] = [];
+        let totalBytes = 0;
+        const reader = upstream.body?.getReader();
+        if (reader) {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              totalBytes += value.byteLength;
+              if (totalBytes > MAX_MEDIA_BYTES) {
+                controller.abort();
+                return res.status(413).json({ success: false, message: 'ফাইলের আকার নির্ধারিত সীমার চেয়ে বড়।' });
+              }
+              chunks.push(value);
+            }
+          }
+        }
+        const finalBuf = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        return res.status(200).send(finalBuf);
+      } catch (err: any) {
+        if (err?.name === 'AbortError') {
+          return res.status(504).json({ success: false, message: 'বাহ্যিক ফাইল লোড করতে সময় শেষ হয়েছে।' });
+        }
+        return res.status(403).json({ success: false, message: 'অননুমোদিত বা অকার্যকর মিডিয়া ইউআরএল।' });
+      } finally {
+        clearTimeout(timeout);
       }
-      const arrBuf = await upstream.arrayBuffer();
-      res.setHeader('Content-Type', 'application/octet-stream');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      return res.status(200).send(Buffer.from(arrBuf));
     }
 
     return res.status(400).json({ success: false, message: 'অসমর্থিত মিডিয়া পাথ।' });

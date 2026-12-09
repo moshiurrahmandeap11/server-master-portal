@@ -14,11 +14,13 @@ async function resolveOrCreateOrganizationSlug(
   providedSlug?: string | null,
   category?: string | null
 ): Promise<string | null> {
-  let resolvedSlug = typeof providedSlug === 'string' && providedSlug.trim() ? providedSlug.trim() : null;
+  const rawSlug = typeof providedSlug === 'string' && providedSlug.trim()
+    ? providedSlug.trim().toLowerCase().replace(/[^a-z0-9\u0980-\u09FF_-]+/g, '-').replace(/^-+|-+$/g, '')
+    : null;
   const cleanName = typeof organizationName === 'string' ? organizationName.trim() : '';
 
-  if (resolvedSlug) {
-    const existingBySlug = await prisma.organization.findUnique({ where: { slug: resolvedSlug } });
+  if (rawSlug) {
+    const existingBySlug = await prisma.organization.findUnique({ where: { slug: rawSlug } });
     if (existingBySlug) return existingBySlug.slug;
   }
 
@@ -34,26 +36,60 @@ async function resolveOrCreateOrganizationSlug(
     if (existingByName) return existingByName.slug;
 
     const baseSlug =
+      rawSlug ||
       cleanName
         .toLowerCase()
         .replace(/[^a-z0-9\u0980-\u09FF]+/g, '-')
-        .replace(/^-+|-+$/g, '') || `org-${Date.now().toString(36)}`;
-    const slugTaken = await prisma.organization.findUnique({ where: { slug: baseSlug } });
-    const finalOrgSlug = slugTaken ? `${baseSlug}-${Date.now().toString(36).slice(-4)}` : baseSlug;
+        .replace(/^-+|-+$/g, '') ||
+      `org-${Date.now().toString(36)}`;
 
-    const createdOrg = await prisma.organization.create({
-      data: {
-        name: cleanName,
-        nameBn: cleanName,
-        slug: finalOrgSlug,
-        type: category || 'govt',
-        isActive: true,
-      },
-    });
-    return createdOrg.slug;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const candidateSlug =
+        attempt === 0
+          ? baseSlug
+          : `${baseSlug}-${crypto.randomUUID().slice(0, 4)}`;
+      try {
+        const createdOrg = await prisma.organization.create({
+          data: {
+            name: cleanName,
+            nameBn: cleanName,
+            slug: candidateSlug,
+            type: category || 'govt',
+            isActive: true,
+          },
+        });
+        return createdOrg.slug;
+      } catch (err: any) {
+        if (err?.code === 'P2002') {
+          const raced = await prisma.organization.findFirst({
+            where: {
+              OR: [
+                { slug: candidateSlug },
+                { name: { equals: cleanName, mode: 'insensitive' } },
+              ],
+            },
+          });
+          if (raced && raced.name.toLowerCase() === cleanName.toLowerCase()) {
+            return raced.slug;
+          }
+          continue;
+        }
+        throw err;
+      }
+    }
   }
 
-  return resolvedSlug;
+  return null;
+}
+
+function normalizeJobStatus(rawStatus: unknown): JobStatus | undefined {
+  if (rawStatus === undefined || rawStatus === null || rawStatus === '') return undefined;
+  const s = String(rawStatus).trim().toUpperCase();
+  if (s === 'OPEN' || s === 'ACTIVE' || s === 'PUBLISHED') return JobStatus.PUBLISHED;
+  if (s === 'DRAFT' || s === 'UNPUBLISHED') return JobStatus.DRAFT;
+  if (s === 'ARCHIVED') return JobStatus.ARCHIVED;
+  if (s === 'EXPIRED' || s === 'CLOSED') return JobStatus.EXPIRED;
+  throw new AppError(status.BAD_REQUEST, `অবৈধ জব স্ট্যাটাস: ${rawStatus}`);
 }
 
 async function dispatchJobPublishAlerts(job: any) {
@@ -213,7 +249,7 @@ export const adminService = {
       viewsAgg,
       allJobCategories,
     ] = await Promise.all([
-      prisma.candidate.count({ where: { role: { not: 'ADMIN' } } }),
+      prisma.candidate.count({ where: { role: 'CANDIDATE' } }),
       prisma.jobCircular.count({ where: { deletedAt: null } }),
       prisma.jobCircular.count({ where: { deletedAt: null, status: JobStatus.PUBLISHED } }),
       prisma.jobCircular.count({ where: { deletedAt: null, status: JobStatus.PUBLISHED, deadline: { gte: now } } }),
@@ -227,24 +263,11 @@ export const adminService = {
       prisma.candidate.aggregate({ _sum: { walletBalance: true } }),
       prisma.jobSource.count({ where: { isEnabled: true } }),
       prisma.jobCircular.aggregate({ where: { deletedAt: null }, _sum: { viewsCount: true } }),
-      prisma.jobCircular.findMany({
-        where: { deletedAt: null },
-        select: { category: { select: { slug: true } }, title: true, organization: true },
-      }),
+      prisma.jobCircular.count({ where: { deletedAt: null, OR: [{ category: { slug: 'govt' } }, { categoryId: null }] } }),
     ]);
 
-    let govtJobs = 0;
-    let bankOtherJobs = 0;
-    for (const j of allJobCategories) {
-      const slug = (j.category?.slug || '').toLowerCase();
-      if (slug === 'bank' || (!slug && /(ব্যাংক|bank)/i.test(`${j.title} ${j.organization}`))) {
-        bankOtherJobs += 1;
-      } else if (slug === 'govt' || !slug) {
-        govtJobs += 1;
-      } else {
-        bankOtherJobs += 1;
-      }
-    }
+    const govtJobs = allJobCategories;
+    const bankOtherJobs = Math.max(0, totalJobs - govtJobs);
 
     const expiredJobs = expiredPublishedJobs + archivedJobs;
 
@@ -691,7 +714,7 @@ export const adminService = {
         ],
         eligibility,
         instructions: Object.keys(baseInstructions).length > 0 ? baseInstructions : null,
-        status: data.status === 'OPEN' ? JobStatus.PUBLISHED : (data.status || JobStatus.PUBLISHED),
+        status: normalizeJobStatus(data.status) || JobStatus.PUBLISHED,
         isFeatured: Boolean(data.isFeatured),
       },
       include: { category: true },
@@ -721,14 +744,18 @@ export const adminService = {
     }
 
     if (data.organization !== undefined || data.organizationSlug !== undefined) {
-      const nextOrgName =
-        typeof data.organization === 'string' ? data.organization.trim() : existing.organization;
-      const nextOrgSlug = await resolveOrCreateOrganizationSlug(
-        nextOrgName,
-        data.organizationSlug,
-        data.category
-      );
-      if (nextOrgSlug) updatePayload.organizationSlug = nextOrgSlug;
+      if (data.organizationSlug === null || data.organizationSlug === '') {
+        updatePayload.organizationSlug = null;
+      } else {
+        const nextOrgName =
+          typeof data.organization === 'string' ? data.organization.trim() : existing.organization;
+        const nextOrgSlug = await resolveOrCreateOrganizationSlug(
+          nextOrgName,
+          data.organizationSlug,
+          data.category
+        );
+        if (nextOrgSlug) updatePayload.organizationSlug = nextOrgSlug;
+      }
     }
 
     if (typeof data.slug === 'string' && data.slug.trim()) {
@@ -783,8 +810,15 @@ export const adminService = {
       data.allowThirdDivision !== undefined ||
       updatePayload.officialFee !== undefined
     ) {
-      const currentElig = (existing.eligibility as any) || {};
-      const nextElig = { ...(updatePayload.eligibility || currentElig) };
+      const currentElig =
+        existing.eligibility && typeof existing.eligibility === 'object' && !Array.isArray(existing.eligibility)
+          ? (existing.eligibility as Record<string, any>)
+          : {};
+      const incomingElig =
+        updatePayload.eligibility && typeof updatePayload.eligibility === 'object' && !Array.isArray(updatePayload.eligibility)
+          ? updatePayload.eligibility
+          : {};
+      const nextElig: Record<string, any> = { ...currentElig, ...incomingElig };
       if (data.grade !== undefined) nextElig.grade = data.grade;
       if (data.minEducation !== undefined) nextElig.education = data.minEducation;
       if (data.salary !== undefined) nextElig.salary = data.salary;
@@ -801,14 +835,25 @@ export const adminService = {
           currentPos[0] = {
             ...currentPos[0],
             ...(data.grade !== undefined ? { grade: data.grade } : {}),
+            ...(data.salary !== undefined ? { salary: data.salary } : {}),
             ...(updatePayload.officialFee !== undefined ? { govtFee: Number(updatePayload.officialFee) } : {}),
           };
           updatePayload.positions = currentPos;
         }
       }
     }
-    if (data.totalPosts !== undefined && data.totalPositions === undefined) {
-      updatePayload.totalPositions = Number(data.totalPosts);
+    if (updatePayload.totalPositions !== undefined) {
+      const parsedTotal = Number(updatePayload.totalPositions);
+      if (Number.isFinite(parsedTotal) && parsedTotal >= 0) {
+        updatePayload.totalPositions = parsedTotal;
+      } else {
+        delete updatePayload.totalPositions;
+      }
+    } else if (data.totalPosts !== undefined) {
+      const parsedTotal = Number(data.totalPosts);
+      if (Number.isFinite(parsedTotal) && parsedTotal >= 0) {
+        updatePayload.totalPositions = parsedTotal;
+      }
     }
     if (data.officialLink !== undefined && data.sourceUrl === undefined) {
       updatePayload.sourceUrl = data.officialLink;
@@ -816,10 +861,9 @@ export const adminService = {
     if (data.circularPdfUrl !== undefined && data.officialPdfUrl === undefined) {
       updatePayload.officialPdfUrl = data.circularPdfUrl;
     }
-    if (data.status === 'OPEN') {
-      updatePayload.status = JobStatus.PUBLISHED;
-    } else if (data.status === 'DRAFT') {
-      updatePayload.status = JobStatus.DRAFT;
+    if (updatePayload.status !== undefined || data.status !== undefined) {
+      const normalizedStatus = normalizeJobStatus(data.status ?? updatePayload.status);
+      if (normalizedStatus) updatePayload.status = normalizedStatus;
     }
 
     if (data.deadline) {
@@ -850,6 +894,10 @@ export const adminService = {
         mergedInstructions[mf] = data[mf];
         hasMetaUpdate = true;
       }
+    }
+    if (data.bannerUrl !== undefined && data.circularImage === undefined) {
+      mergedInstructions.circularImage = data.bannerUrl || '';
+      hasMetaUpdate = true;
     }
     if (hasMetaUpdate) {
       updatePayload.instructions = mergedInstructions;
@@ -1024,10 +1072,11 @@ export const adminService = {
     if (allowed.isEnabled !== undefined && allowed.healthStatus === undefined) {
       allowed.healthStatus = allowed.isEnabled ? 'healthy' : 'paused';
     }
-    return await prisma.jobSource.update({
+    const updated = await prisma.jobSource.update({
       where: { id },
       data: allowed,
     });
+    return { ...updated, enabled: updated.isEnabled };
   },
 
   deleteSource: async (id: string) => {
@@ -1591,10 +1640,11 @@ export const adminService = {
     const src = await prisma.jobSource.findUnique({ where: { id } });
     if (!src) throw new AppError(status.NOT_FOUND, 'সোর্স পাওয়া যায়নি।');
     const newEnabled = !src.isEnabled;
-    return await prisma.jobSource.update({
+    const updated = await prisma.jobSource.update({
       where: { id },
       data: { isEnabled: newEnabled, healthStatus: newEnabled ? 'healthy' : 'paused' },
     });
+    return { ...updated, enabled: updated.isEnabled };
   },
 
   ingestSource: async (id: string) => {
