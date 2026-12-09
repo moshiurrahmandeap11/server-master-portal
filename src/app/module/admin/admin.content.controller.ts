@@ -266,7 +266,13 @@ adminContentRouter.use(
             questions: Array.isArray(b.questions)
               ? b.questions
               : typeof b.questions === 'string' && b.questions.trim()
-                ? JSON.parse(b.questions)
+                ? (() => {
+                    try {
+                      return JSON.parse(b.questions);
+                    } catch {
+                      throw new AppError(status.BAD_REQUEST, 'প্রশ্নের JSON ফরম্যাট সঠিক নয়।');
+                    }
+                  })()
                 : [],
           }
         : !isUpdate
@@ -288,7 +294,7 @@ adminContentRouter.use(
       ...(b.slug !== undefined || !isUpdate
         ? { slug: b.slug ? slugifyText(b.slug) : `${slugifyText(b.title || 'post')}-${Date.now().toString(36).slice(-4)}` }
         : {}),
-      ...(b.kind !== undefined ? { kind: b.kind === 'guide' ? 'guide' : 'blog' } : {}),
+      ...(b.kind !== undefined ? { kind: ['blog', 'guide', 'news'].includes(String(b.kind)) ? String(b.kind) : 'blog' } : {}),
       ...(b.excerpt !== undefined ? { excerpt: b.excerpt || null } : {}),
       ...(b.content !== undefined ? { content: String(b.content) } : !isUpdate ? { content: '' } : {}),
       ...(b.category !== undefined ? { category: b.category || null } : {}),
