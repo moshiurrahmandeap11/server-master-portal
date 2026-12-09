@@ -292,6 +292,8 @@ export const applicationService = {
             select: {
               name: true,
               nameBn: true,
+              phone: true,
+              district: true,
             },
           },
           job: {
@@ -344,9 +346,17 @@ export const applicationService = {
         positionName: resolvedPostName,
         rollNumber: a.rollNumber || '',
         candidateName: a.candidate?.nameBn || a.candidate?.name || '',
+        candidatePhone: a.candidate?.phone || '',
+        candidateDistrict: a.candidate?.district || '',
+        teletalkUserId: a.teletalkUserId || '',
+        teleTalkUserId: a.teletalkUserId || '',
+        teleTalkTrackingId: a.teletalkUserId || a.trackingNumber || '',
         jobTitle: a.job?.titleBn || a.job?.title || resolvedPostName || 'চাকরির বিজ্ঞপ্তি',
         organization: a.job?.organization || '',
         date: a.submittedAt ? new Date(a.submittedAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+        governmentFee: Number(a.govtFee || 0),
+        serviceCharge: Number(a.serviceFee || 0),
+        couponDiscount: Number(a.discount || 0),
         totalAmount: Number(a.totalPaid ?? (Number(a.govtFee || 0) + Number(a.serviceFee || 0))),
         trxId: a.transactionId || '',
       };
@@ -401,9 +411,9 @@ export const applicationService = {
       throw new AppError(status.NOT_FOUND, 'আবেদন খুঁজে পাওয়া যায়নি।');
     }
 
-    // Candidates can ONLY update their own pending payment TrxID / screenshot
+    // Candidates can ONLY update their own pending or rejected payment TrxID / screenshot
     if (!isStaff) {
-      if (existing.status !== ApplicationStatus.PENDING) {
+      if (existing.status !== ApplicationStatus.PENDING && existing.status !== ApplicationStatus.REJECTED) {
         throw new AppError(status.FORBIDDEN, 'প্রসেসিং শুরু হওয়া আবেদন পরিবর্তন করার অনুমতি নেই।');
       }
       const allowedCandidateTrx = (payload.trxId || payload.transactionId || '').trim();
@@ -412,8 +422,16 @@ export const applicationService = {
         data: {
           ...(allowedCandidateTrx ? { transactionId: allowedCandidateTrx } : {}),
           ...(payload.paymentScreenshotUrl ? { paymentScreenshotUrl: String(payload.paymentScreenshotUrl) } : {}),
+          ...(payload.notes ? { notes: String(payload.notes).slice(0, 500) } : {}),
+          ...(existing.status === ApplicationStatus.REJECTED ? { status: ApplicationStatus.PENDING } : {}),
         },
       });
+      if (allowedCandidateTrx && existing.transactionId) {
+        await prisma.walletTransaction.updateMany({
+          where: { candidateId: existing.candidateId, trxId: existing.transactionId },
+          data: { trxId: allowedCandidateTrx },
+        }).catch(() => {});
+      }
       return updated;
     }
 
