@@ -17,12 +17,10 @@ export const adminExtendedController = {
     const isAdmit = req.body?.kind === 'admit' || req.body?.docType === 'admit_card';
 
     if (applicationId) {
-      await prisma.applicationRequest
-        .update({
-          where: { id: applicationId },
-          data: isAdmit ? { admitCardUrl: fileUrl } : { applicantCopyPdfUrl: fileUrl },
-        })
-        .catch(() => {});
+      await prisma.applicationRequest.update({
+        where: { id: applicationId },
+        data: isAdmit ? { admitCardUrl: fileUrl } : { applicantCopyPdfUrl: fileUrl },
+      });
       await recordAdminAudit('UPLOAD_APPLICANT_COPY', 'ApplicationRequest', applicationId, { fileUrl, isAdmit });
     }
 
@@ -61,14 +59,14 @@ export const adminExtendedController = {
 
   // Candidate Admin CRUD
   createCandidate: catchAsync(async (req: Request, res: Response) => {
-    const candidate = await adminExtendedService.createCandidateByAdmin(req.body);
+    const candidate = await adminExtendedService.createCandidateByAdmin(req.body, req.user?.role);
     return res.status(201).json({ success: true, message: 'নতুন প্রার্থী তৈরি হয়েছে।', candidate, data: candidate });
   }),
 
   updateCandidate: catchAsync(async (req: Request, res: Response) => {
     const id = req.params.id || req.body?.id || req.body?.candidateId;
     if (!id) return res.status(400).json({ success: false, message: 'প্রার্থী আইডি প্রয়োজন।' });
-    const candidate = await adminExtendedService.updateCandidateByAdmin(id, req.body);
+    const candidate = await adminExtendedService.updateCandidateByAdmin(id, req.body, req.user?.role);
     return res.status(200).json({ success: true, message: 'প্রার্থীর তথ্য আপডেট হয়েছে।', candidate, data: candidate });
   }),
 
@@ -105,6 +103,7 @@ export const adminExtendedController = {
 
   updateMedia: catchAsync(async (req: Request, res: Response) => {
     const id = req.params.id || req.body?.id || (req.query.id as string);
+    if (!id) return res.status(400).json({ success: false, message: 'মিডিয়া আইডি প্রয়োজন।' });
     const item = await adminExtendedService.updateMedia(id, req.body);
     return res.status(200).json({ success: true, message: 'মিডিয়া আপডেট হয়েছে।', item, data: item });
   }),
@@ -138,6 +137,7 @@ export const adminExtendedController = {
 
   updateSupportTicket: catchAsync(async (req: Request, res: Response) => {
     const id = req.params.id || req.body?.id || req.body?.ticketId;
+    if (!id) return res.status(400).json({ success: false, message: 'টিকেট আইডি প্রয়োজন।' });
     const ticket = await adminExtendedService.updateSupportTicket(id, req.body);
     return res.status(200).json({ success: true, message: 'টিকেট আপডেট হয়েছে।', ticket, data: ticket });
   }),
@@ -155,6 +155,7 @@ export const adminExtendedController = {
 
   patchJobReport: catchAsync(async (req: Request, res: Response) => {
     const id = req.params.id || req.body?.id;
+    if (!id) return res.status(400).json({ success: false, message: 'রিপোর্ট আইডি প্রয়োজন।' });
     const statusVal = req.body?.status || 'resolved';
     const note = req.body?.resolutionNote ?? req.body?.adminNotes ?? req.body?.adminNote;
     const report = await prisma.jobReport.update({
@@ -271,7 +272,12 @@ export const adminExtendedController = {
   }),
 
   getContentStudioRevisions: catchAsync(async (req: Request, res: Response) => {
-    const drafts = await prisma.contentStudioDraft.findMany({ orderBy: { updatedAt: 'desc' }, take: 30 });
+    const draftId = typeof req.query.draftId === 'string' ? req.query.draftId.trim() : '';
+    const drafts = await prisma.contentStudioDraft.findMany({
+      where: draftId ? { id: draftId } : undefined,
+      orderBy: { updatedAt: 'desc' },
+      take: draftId ? 1 : 30,
+    });
     return res.status(200).json({ success: true, revisions: drafts.flatMap((d) => (Array.isArray(d.revisions) ? d.revisions : [])) });
   }),
 
@@ -307,7 +313,9 @@ export const adminExtendedController = {
   }),
 
   deleteJobFeed: catchAsync(async (req: Request, res: Response) => {
-    await prisma.jobFeedConfig.delete({ where: { id: req.params.id } }).catch(() => {});
+    const id = req.params.id;
+    if (!id) return res.status(400).json({ success: false, message: 'ফিড আইডি প্রয়োজন।' });
+    await prisma.jobFeedConfig.delete({ where: { id } });
     return res.status(200).json({ success: true });
   }),
 
@@ -341,13 +349,21 @@ export const adminExtendedController = {
   }),
 
   schedulePublishing: catchAsync(async (req: Request, res: Response) => {
+    let scheduledDate = new Date();
+    if (req.body?.scheduledAt) {
+      const parsed = new Date(req.body.scheduledAt);
+      if (isNaN(parsed.getTime())) {
+        return res.status(400).json({ success: false, message: 'সঠিক তারিখ ও সময় প্রদান করুন।' });
+      }
+      scheduledDate = parsed;
+    }
     const item = await prisma.publishingQueueItem.create({
       data: {
         jobId: req.body?.jobId || null,
         title: req.body?.title || 'Scheduled Publish',
         channel: req.body?.channel || 'website',
         status: req.path.endsWith('/publish') ? 'published' : 'scheduled',
-        scheduledAt: req.body?.scheduledAt ? new Date(req.body.scheduledAt) : new Date(),
+        scheduledAt: scheduledDate,
         publishedAt: req.path.endsWith('/publish') ? new Date() : null,
       },
     });
@@ -420,7 +436,8 @@ export const adminExtendedController = {
   manageRedirects: catchAsync(async (req: Request, res: Response) => {
     if (req.method === 'DELETE') {
       const id = (req.params.id || req.query.id || req.body?.id) as string;
-      await prisma.redirectRule.delete({ where: { id } }).catch(() => {});
+      if (!id) return res.status(400).json({ success: false, message: 'রিডাইরেক্ট আইডি প্রয়োজন।' });
+      await prisma.redirectRule.delete({ where: { id } });
       return res.status(200).json({ success: true });
     }
     if (req.method === 'POST') {
@@ -497,6 +514,7 @@ export const adminExtendedController = {
 
   deleteExpense: catchAsync(async (req: Request, res: Response) => {
     const id = (req.params.id || req.query.id || req.body?.id) as string;
+    if (!id) return res.status(400).json({ success: false, message: 'খরচের আইডি প্রয়োজন।' });
     await prisma.expenseRecord.delete({ where: { id } });
     return res.status(200).json({ success: true });
   }),
@@ -517,19 +535,32 @@ export const adminExtendedController = {
     return res.status(200).json({ success: true, ...data });
   }),
 
-  getGovernanceOverview: catchAsync(async (_req: Request, res: Response) => {
-    const data = await adminExtendedService.getGovernanceOverview();
+  getGovernanceOverview: catchAsync(async (req: Request, res: Response) => {
+    const data = await adminExtendedService.getGovernanceOverview(req.query.timeframe as string | undefined);
     return res.status(200).json({ success: true, ...data });
   }),
 
-  getOperationsOverview: catchAsync(async (_req: Request, res: Response) => {
-    const data = await adminExtendedService.getOperationsOverview();
+  getVerificationUsage: catchAsync(async (_req: Request, res: Response) => {
+    const data = await adminExtendedService.getVerificationUsage();
+    return res.status(200).json({ success: true, ...data });
+  }),
+
+  governanceSearch: catchAsync(async (req: Request, res: Response) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    const results = await adminExtendedService.governanceSearch(q);
+    return res.status(200).json({ success: true, results, data: results });
+  }),
+
+  getOperationsOverview: catchAsync(async (req: Request, res: Response) => {
+    const period = (req.query.billingPeriod || req.query.period) as string | undefined;
+    const data = await adminExtendedService.getOperationsOverview(period);
     return res.status(200).json({ success: true, ...data });
   }),
 
   // Update Company by PATCH body id or param
   patchCompany: catchAsync(async (req: Request, res: Response) => {
-    const id = req.params.id || req.body?.id;
+    const id = req.params.id || req.body?.id || req.body?.companyId;
+    if (!id) return res.status(400).json({ success: false, message: 'প্রতিষ্ঠানের আইডি প্রয়োজন।' });
     const company = await adminService.updateCompany(id, req.body);
     return res.status(200).json({ success: true, company, data: company });
   }),
