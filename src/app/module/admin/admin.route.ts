@@ -18,12 +18,12 @@ router.use(checkAuth(UserRole.ADMIN, UserRole.OPERATOR));
 // Dashboard Stats & Candidate Management
 router.get('/stats', adminController.getStats);
 router.get('/candidates', adminController.getCandidates);
-router.post('/candidates', adminExtendedController.createCandidate);
+router.post('/candidates', checkAuth(UserRole.ADMIN), adminExtendedController.createCandidate);
 router.patch('/candidates', adminExtendedController.updateCandidate);
 router.get('/candidates/:id', adminController.getCandidateById);
 router.patch('/candidates/:id', adminExtendedController.updateCandidate);
 router.put('/candidates/:id', adminExtendedController.updateCandidate);
-router.delete('/candidates/:id', adminExtendedController.deleteCandidate);
+router.delete('/candidates/:id', checkAuth(UserRole.ADMIN), adminExtendedController.deleteCandidate);
 
 // Applications & Applicant Copy Upload
 router.get('/applications', adminController.getApplications);
@@ -81,7 +81,7 @@ router.post('/verification/:id/approve', adminController.approveVerification);
 router.post('/verification/:id/reject', adminController.rejectVerification);
 router.post('/verification/:id/resolve-conflict', adminController.resolveConflict);
 router.post('/verification/:id/correct-field', adminController.correctField);
-router.get('/verification/usage', adminExtendedController.getOperationsOverview);
+router.get('/verification/usage', adminExtendedController.getVerificationUsage);
 router.get('/certificates/queue', adminExtendedController.getCertificatesQueue);
 router.post('/certificates/verify', adminExtendedController.verifyCertificate);
 router.get('/documents', adminExtendedController.getCertificatesQueue);
@@ -126,8 +126,8 @@ router.delete('/media/:id', adminExtendedController.deleteMediaQueryOrParam);
 
 // Settings
 router.get('/settings', adminController.getPlatformSettings);
-router.put('/settings', adminController.updatePlatformSettings);
-router.patch('/settings', adminController.updatePlatformSettings);
+router.put('/settings', checkAuth(UserRole.ADMIN), adminController.updatePlatformSettings);
+router.patch('/settings', checkAuth(UserRole.ADMIN), adminController.updatePlatformSettings);
 
 // Audit & Impersonation
 router.get('/audit', adminController.getAudit);
@@ -137,8 +137,8 @@ router.post('/impersonate', adminController.impersonateCandidate);
 
 // Wallet Transactions
 router.get('/wallet-transactions', adminController.getWalletTransactions);
-router.patch('/wallet-transactions', adminExtendedController.updateWalletTransaction);
-router.patch('/wallet-transactions/:id', adminExtendedController.updateWalletTransaction);
+router.patch('/wallet-transactions', checkAuth(UserRole.ADMIN), adminExtendedController.updateWalletTransaction);
+router.patch('/wallet-transactions/:id', checkAuth(UserRole.ADMIN), adminExtendedController.updateWalletTransaction);
 
 // Job Reports & Support Tickets
 router.get('/reports', adminExtendedController.getJobReportsExtended);
@@ -205,7 +205,7 @@ router.get('/publishing/seo', adminExtendedController.getPublishingData);
 router.get('/analytics/overview', adminExtendedController.getAnalyticsOverview);
 router.get('/analytics/data-quality', adminExtendedController.getAnalyticsOverview);
 router.get('/search/analytics', adminExtendedController.getSearchAnalytics);
-router.get('/governance/search', adminExtendedController.getSearchAnalytics);
+router.get('/governance/search', adminExtendedController.governanceSearch);
 router.get('/automation/overview', adminExtendedController.getAutomationOverview);
 router.get('/automation/rules', adminExtendedController.getAutomationOverview);
 router.get('/automation/tasks', adminController.getAutomationTasks);
@@ -223,8 +223,8 @@ router.get('/operations/usage', adminExtendedController.getOperationsOverview);
 
 // Staff & Roles Management
 router.get('/staff', adminExtendedController.getStaffMembers);
-router.post('/staff', adminExtendedController.createStaffMember);
-router.delete('/staff/:id', adminExtendedController.deleteStaffMember);
+router.post('/staff', checkAuth(UserRole.ADMIN), adminExtendedController.createStaffMember);
+router.delete('/staff/:id', checkAuth(UserRole.ADMIN), adminExtendedController.deleteStaffMember);
 
 // Dynamic Content, Exam, Review & Organization CRUD
 router.use('/', adminContentRouter);
@@ -283,9 +283,8 @@ router.get('/email/status', (_req, res) => {
 });
 router.get('/redirects', catchAsync(async (_req, res) => {
   const { prisma } = await import('../../lib/prisma');
-  const settings = await prisma.platformSettings.findUnique({ where: { id: 'default' } });
-  const seo = (settings?.seoDefaults as any) || {};
-  return res.status(200).json({ success: true, redirects: seo.redirects || [], data: seo.redirects || [] });
+  const redirects = await prisma.redirectRule.findMany({ orderBy: { createdAt: 'desc' } });
+  return res.status(200).json({ success: true, redirects, data: redirects });
 }));
 router.get('/referrals', catchAsync(async (_req, res) => {
   const { prisma } = await import('../../lib/prisma');
@@ -296,8 +295,12 @@ router.get('/referrals', catchAsync(async (_req, res) => {
   return res.status(200).json({ success: true, coupons, raffles, data: coupons });
 }));
 router.get('/news', catchAsync(async (_req, res) => {
-  const { cmsService } = await import('../cms/cms.service');
-  const posts = await cmsService.getContentPosts('news');
+  const { prisma } = await import('../../lib/prisma');
+  const posts = await prisma.blogPost.findMany({
+    where: { kind: { in: ['news', 'blog'] } },
+    orderBy: { publishedAt: 'desc' },
+    take: 50,
+  });
   return res.status(200).json({ success: true, posts, data: posts });
 }));
 router.get('/blogs', catchAsync(async (_req, res) => {
