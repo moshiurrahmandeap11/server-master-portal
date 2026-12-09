@@ -530,27 +530,33 @@ export const adminController = {
     }
     if (backupToken) {
       const verified = jwtUtils.verifyAccessToken(backupToken);
-      if (verified.success && verified.data && verified.data.role === 'ADMIN') {
+      if (verified.success && verified.data && (verified.data.role === 'ADMIN' || verified.data.role === 'OPERATOR')) {
         const { iat: _iat, exp: _exp, ...cleanPayload } = verified.data as any;
-        const freshAccess = jwtUtils.createAccessToken(cleanPayload);
-        const freshRefresh = jwtUtils.createRefreshToken({ candidateId: cleanPayload.candidateId }, '24h');
-        await prisma.session.create({
-          data: {
-            candidateId: cleanPayload.candidateId,
-            refreshToken: freshRefresh,
-            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-          },
+        const staffRow = await prisma.candidate.findUnique({
+          where: { id: cleanPayload.candidateId },
+          select: { id: true, status: true, role: true },
         });
-        CookieUtils.setAuthCookies(res, freshAccess, freshRefresh, false);
-        res.clearCookie('cs_admin_backup_token', { path: '/' });
-        if (env.COOKIE_DOMAIN) {
-          res.clearCookie('cs_admin_backup_token', { path: '/', domain: env.COOKIE_DOMAIN });
+        if (staffRow && staffRow.status === 'ACTIVE' && (staffRow.role === 'ADMIN' || staffRow.role === 'OPERATOR')) {
+          const freshAccess = jwtUtils.createAccessToken(cleanPayload);
+          const freshRefresh = jwtUtils.createRefreshToken({ candidateId: cleanPayload.candidateId }, '24h');
+          await prisma.session.create({
+            data: {
+              candidateId: cleanPayload.candidateId,
+              refreshToken: freshRefresh,
+              expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+            },
+          });
+          CookieUtils.setAuthCookies(res, freshAccess, freshRefresh, false);
+          res.clearCookie('cs_admin_backup_token', { path: '/' });
+          if (env.COOKIE_DOMAIN) {
+            res.clearCookie('cs_admin_backup_token', { path: '/', domain: env.COOKIE_DOMAIN });
+          }
+          return res.status(200).json({
+            success: true,
+            restoredAdmin: true,
+            message: 'ইমপারসোনেশন বন্ধ করে অ্যাডমিন সেশন পুনরুদ্ধার করা হয়েছে।',
+          });
         }
-        return res.status(200).json({
-          success: true,
-          restoredAdmin: true,
-          message: 'ইমপারসোনেশন বন্ধ করে অ্যাডমিন সেশন পুনরুদ্ধার করা হয়েছে।',
-        });
       }
     }
     CookieUtils.clearAuthCookies(res);
@@ -727,8 +733,10 @@ export const adminController = {
     });
   }),
 
-  getSourceRuns: catchAsync(async (_req: Request, res: Response) => {
-    const runs = await adminService.getSourceRuns();
+  getSourceRuns: catchAsync(async (req: Request, res: Response) => {
+    const rawLimit = Number(req.query.limit ?? 50);
+    const limit = Number.isFinite(rawLimit) ? Math.min(200, Math.max(1, Math.floor(rawLimit))) : 50;
+    const runs = await adminService.getSourceRuns(limit);
     return res.status(200).json({
       success: true,
       runs,
@@ -770,8 +778,12 @@ export const adminController = {
   }),
 
   handleDraftAction: catchAsync(async (req: Request, res: Response) => {
-    const { action, draftId, id, overrides } = req.body;
-    const result = await adminService.handleDraftAction(action || 'approve', draftId || id, overrides);
+    const { action, draftId, id, overrides } = req.body || {};
+    const targetId = draftId || id;
+    if (!targetId) {
+      return res.status(400).json({ success: false, message: 'ড্রাফট আইডি প্রয়োজন।' });
+    }
+    const result = await adminService.handleDraftAction(action || 'approve', String(targetId), overrides);
     return res.status(200).json(result);
   }),
 
@@ -790,17 +802,21 @@ export const adminController = {
     return res.status(200).json(result);
   }),
 
-  resolveConflict: catchAsync(async (_req: Request, res: Response) => {
+  resolveConflict: catchAsync(async (req: Request, res: Response) => {
+    const result = await adminService.resolveDraftConflict(req.params.id, req.body);
     return res.status(200).json({
       success: true,
       message: 'কনফ্লিক্ট সফলভাবে সমাধান করা হয়েছে।',
+      ...result,
     });
   }),
 
-  correctField: catchAsync(async (_req: Request, res: Response) => {
+  correctField: catchAsync(async (req: Request, res: Response) => {
+    const result = await adminService.correctDraftField(req.params.id, req.body);
     return res.status(200).json({
       success: true,
       message: 'তথ্য সফলভাবে সংশোধন করা হয়েছে।',
+      ...result,
     });
   }),
 
