@@ -29,6 +29,111 @@ router.delete('/candidates/:id', checkAuth(UserRole.ADMIN), adminExtendedControl
 router.get('/applications', adminController.getApplications);
 router.put('/applications/:id/status', adminController.updateApplicationStatus);
 router.patch('/applications/:id', adminController.updateApplicationStatus);
+router.post('/applications/:id/send-email', catchAsync(async (req, res) => {
+  const { prisma } = await import('../../lib/prisma');
+  const { sendEmailSafely } = await import('../../utils/mailer');
+  const id = String(req.params.id || '').trim();
+  if (!id) {
+    return res.status(400).json({ success: false, error: 'আবেদন আইডি প্রয়োজন।' });
+  }
+
+  const app = await prisma.applicationRequest.findUnique({
+    where: { id },
+    include: {
+      candidate: { select: { name: true, nameBn: true, email: true } },
+      job: { select: { title: true, titleBn: true, organization: true } },
+    },
+  });
+
+  if (!app) {
+    return res.status(404).json({ success: false, error: 'আবেদন পাওয়া যায়নি।' });
+  }
+
+  const recipientEmail = String(req.body?.email || app.candidate?.email || '').trim();
+  if (!recipientEmail || !recipientEmail.includes('@')) {
+    return res.status(400).json({
+      success: false,
+      error: 'প্রার্থীর প্রোফাইলে কোনো বৈধ ইমেইল ঠিকানা যুক্ত নেই।',
+    });
+  }
+
+  const esc = (v: unknown) =>
+    String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const candidateName = app.candidate?.name || app.candidate?.nameBn || 'প্রার্থী';
+  const jobTitle = app.job?.titleBn || app.job?.title || 'চাকরি আবেদন';
+  const organization = app.job?.organization || '';
+  const trackingId = String(req.body?.trackingId || app.teletalkUserId || app.corporateTrackingId || '').trim();
+  const password = String(req.body?.password || '').trim();
+  const slipUrl = String(req.body?.pdfUrl || app.applicantCopyPdfUrl || '').trim();
+  const totalAmount = Number(app.totalPaid ?? (Number(app.govtFee || 0) + Number(app.serviceFee || 0)));
+  const trxId = app.transactionId || '';
+  const statusLabel =
+    app.status === 'COMPLETED'
+      ? 'আবেদন সম্পন্ন ও ডেলিভার্ড'
+      : app.status === 'PROCESSING' || app.status === 'PAYMENT_COMPLETED'
+      ? 'প্রসেসিং চলমান'
+      : app.status === 'PENDING'
+      ? 'পেমেন্ট যাচাইয়ের অপেক্ষায়'
+      : 'বাতিল';
+
+  const subject = `চাকরি সেবা — "${jobTitle}" আবেদনের আপডেট ও রসিদ (${app.id})`;
+  const text = [
+    `আসসালামু আলাইকুম ${candidateName},`,
+    '',
+    `চাকরি সেবা থেকে জানানো যাচ্ছে যে আপনার "${jobTitle}" (রসিদ নং: CS-${app.id}) আবেদনের বর্তমান অবস্থা: ${statusLabel}।`,
+    organization ? `প্রতিষ্ঠান: ${organization}` : '',
+    `মোট পরিশোধিত ফি: ৳${totalAmount} (${app.paymentMethod || 'N/A'}${trxId ? `, TrxID: ${trxId}` : ''})`,
+    trackingId ? `ইউজার/ট্র্যাকিং আইডি: ${trackingId}` : '',
+    password ? `পাসওয়ার্ড/পিন: ${password}` : '',
+    slipUrl ? `অফিশিয়াল স্লিপ: ${slipUrl}` : '',
+    '',
+    'ধন্যবাদ,',
+    'চাকরি সেবা টিম',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const html = `
+    <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background: #ffffff;">
+      <div style="background: #065f46; color: #ffffff; padding: 20px 24px;">
+        <h2 style="margin: 0; font-size: 18px;">চাকরি সেবা (Chakri Sheba)</h2>
+        <p style="margin: 4px 0 0; font-size: 12px; opacity: 0.9;">আবেদন আপডেট ও পেমেন্ট রসিদ — CS-${esc(app.id)}</p>
+      </div>
+      <div style="padding: 24px; color: #1e293b; font-size: 14px; line-height: 1.6;">
+        <p style="margin-top: 0;">আসসালামু আলাইকুম <strong>${esc(candidateName)}</strong>,</p>
+        <p>আপনার <strong>${esc(jobTitle)}</strong>${organization ? ` (${esc(organization)})` : ''} আবেদনের সর্বশেষ তথ্য নিচে দেওয়া হলো:</p>
+        <table style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 13px;">
+          <tr><td style="padding: 8px; border: 1px solid #e2e8f0; background: #f8fafc; font-weight: 600;">আবেদন/রসিদ নং</td><td style="padding: 8px; border: 1px solid #e2e8f0;">CS-${esc(app.id)}</td></tr>
+          <tr><td style="padding: 8px; border: 1px solid #e2e8f0; background: #f8fafc; font-weight: 600;">বর্তমান অবস্থা</td><td style="padding: 8px; border: 1px solid #e2e8f0;">${esc(statusLabel)}</td></tr>
+          <tr><td style="padding: 8px; border: 1px solid #e2e8f0; background: #f8fafc; font-weight: 600;">মোট ফি ও মাধ্যম</td><td style="padding: 8px; border: 1px solid #e2e8f0;">৳${esc(totalAmount)} (${esc(app.paymentMethod || 'N/A')}${trxId ? `, TrxID: ${esc(trxId)}` : ''})</td></tr>
+          ${trackingId ? `<tr><td style="padding: 8px; border: 1px solid #e2e8f0; background: #f8fafc; font-weight: 600;">ইউজার/ট্র্যাকিং আইডি</td><td style="padding: 8px; border: 1px solid #e2e8f0; font-family: monospace;">${esc(trackingId)}</td></tr>` : ''}
+          ${password ? `<tr><td style="padding: 8px; border: 1px solid #e2e8f0; background: #f8fafc; font-weight: 600;">পাসওয়ার্ড / পিন</td><td style="padding: 8px; border: 1px solid #e2e8f0; font-family: monospace;">${esc(password)}</td></tr>` : ''}
+        </table>
+        ${slipUrl ? `<p><a href="${esc(slipUrl)}" style="display: inline-block; padding: 10px 18px; background: #047857; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: 600;">অফিশিয়াল স্লিপ ডাউনলোড করুন</a></p>` : ''}
+        <p style="margin-bottom: 0; color: #64748b; font-size: 12px;">ধন্যবাদ,<br/>চাকরি সেবা টিম</p>
+      </div>
+    </div>
+  `;
+
+  const sent = await sendEmailSafely({ to: recipientEmail, subject, html, text });
+  if (!sent) {
+    return res.status(500).json({
+      success: false,
+      error: 'ইমেইল পাঠানো সম্ভব হয়নি। সার্ভারের SMTP বা Resend কনফিগারেশন যাচাই করুন।',
+    });
+  }
+
+  return res.status(200).json({
+    success: true,
+    email: recipientEmail,
+    message: `প্রার্থীর ইমেইলে (${recipientEmail}) তথ্য সফলভাবে পাঠানো হয়েছে!`,
+  });
+}));
 router.post('/upload-applicant-copy', applicantCopyUpload.single('file'), adminExtendedController.uploadApplicantCopy);
 
 // Jobs CRUD & AI Generator
