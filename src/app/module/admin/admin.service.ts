@@ -112,23 +112,27 @@ async function dispatchJobPublishAlerts(job: any) {
 
     const jobTitle = job.titleBn || job.title || 'নতুন চাকরির বিজ্ঞপ্তি';
     const notifiedEmails = new Set<string>();
+    const notifBatch: Array<{
+      id: string;
+      candidateId: string;
+      title: string;
+      message: string;
+      type: string;
+      actionUrl: string;
+    }> = [];
 
     for (const cand of subscribers) {
       const prefs = (cand.careerPreferences as any) || {};
       if (prefs.alertsEnabled === false && !prefs.categories?.length) continue;
 
-      await prisma.notificationItem
-        .create({
-          data: {
-            id: `NOTIF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
-            candidateId: cand.id,
-            title: 'নতুন চাকরির বিজ্ঞপ্তি প্রকাশিত হয়েছে',
-            message: `${job.organization}: ${jobTitle}`,
-            type: 'info',
-            actionUrl: `/jobs/${job.slug || job.id}`,
-          },
-        })
-        .catch(() => {});
+      notifBatch.push({
+        id: `NOTIF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+        candidateId: cand.id,
+        title: 'নতুন চাকরির বিজ্ঞপ্তি প্রকাশিত হয়েছে',
+        message: `${job.organization}: ${jobTitle}`,
+        type: 'info',
+        actionUrl: `/jobs/${job.slug || job.id}`,
+      });
 
       if (cand.email && prefs.emailAlerts !== false) {
         notifiedEmails.add(cand.email.toLowerCase());
@@ -151,6 +155,10 @@ async function dispatchJobPublishAlerts(job: any) {
           })
           .catch(() => {});
       }
+    }
+
+    if (notifBatch.length > 0) {
+      await prisma.notificationItem.createMany({ data: notifBatch }).catch(() => {});
     }
 
     for (const sub of alertSubs) {
@@ -294,7 +302,9 @@ export const adminService = {
   },
 
   getAllCandidates: async (page = 1, limit = 50, searchTerm = '') => {
-    const skip = (page - 1) * limit;
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.max(1, Math.min(500, Number(limit) || 50));
+    const skip = (safePage - 1) * safeLimit;
     const where: any = { role: { not: 'ADMIN' } };
 
     if (searchTerm) {
@@ -309,7 +319,7 @@ export const adminService = {
       prisma.candidate.findMany({
         where,
         skip,
-        take: limit,
+        take: safeLimit,
         select: {
           id: true,
           username: true,
@@ -398,19 +408,25 @@ export const adminService = {
     };
   },
 
-  getAllApplications: async (page = 1, limit = 50, statusFilter?: ApplicationStatus) => {
-    const skip = (page - 1) * limit;
+  getAllApplications: async (page = 1, limit = 50, statusFilter?: string) => {
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.max(1, Math.min(500, Number(limit) || 50));
+    const skip = (safePage - 1) * safeLimit;
     const where: any = {};
 
-    if (statusFilter) {
-      where.status = statusFilter;
+    if (statusFilter && statusFilter !== 'all') {
+      const upper = String(statusFilter).trim().toUpperCase();
+      if (upper === 'PENDING' || upper === 'PENDING_PAYMENT') where.status = ApplicationStatus.PENDING;
+      else if (upper === 'PROCESSING' || upper === 'PAYMENT_COMPLETED') where.status = ApplicationStatus.PROCESSING;
+      else if (upper === 'COMPLETED' || upper === 'ADMIT_ISSUED') where.status = ApplicationStatus.COMPLETED;
+      else if (upper === 'REJECTED' || upper === 'CANCELLED') where.status = ApplicationStatus.REJECTED;
     }
 
     const [applications, total] = await Promise.all([
       prisma.applicationRequest.findMany({
         where,
         skip,
-        take: limit,
+        take: safeLimit,
         include: {
           candidate: {
             select: {
@@ -479,30 +495,30 @@ export const adminService = {
       notes?: string;
     }
   ) => {
-    const application = await prisma.applicationRequest.findUnique({
-      where: { id: applicationId },
-    });
-
-    if (!application) {
-      throw new AppError(status.NOT_FOUND, 'আবেদনটি পাওয়া যায়নি।');
-    }
-
     let prismaStatus: ApplicationStatus = ApplicationStatus.PENDING;
     const s = String(newStatus || '').toUpperCase();
     if (s === 'COMPLETED' || s === 'ADMIT_ISSUED') prismaStatus = ApplicationStatus.COMPLETED;
     else if (s === 'PROCESSING' || s === 'PAYMENT_COMPLETED') prismaStatus = ApplicationStatus.PROCESSING;
     else if (s === 'REJECTED' || s === 'CANCELLED') prismaStatus = ApplicationStatus.REJECTED;
 
-    const existingHistory = (application.statusHistory as any[]) || [];
-    existingHistory.push({
-      status: prismaStatus,
-      timestamp: new Date().toISOString(),
-      note: data?.notes || `স্ট্যাটাস পরিবর্তন: ${prismaStatus}`,
-    });
+    const { updated, application, resolvedTeletalkId } = await prisma.$transaction(async (tx) => {
+      const application = await tx.applicationRequest.findUnique({
+        where: { id: applicationId },
+      });
 
-    const resolvedTeletalkId = data?.teletalkUserId || data?.teleTalkTrackingId || application.teletalkUserId;
+      if (!application) {
+        throw new AppError(status.NOT_FOUND, 'আবেদনটি পাওয়া যায়নি।');
+      }
 
-    const updated = await prisma.$transaction(async (tx) => {
+      const existingHistory = Array.isArray(application.statusHistory) ? [...(application.statusHistory as any[])] : [];
+      existingHistory.push({
+        status: prismaStatus,
+        timestamp: new Date().toISOString(),
+        note: data?.notes || `স্ট্যাটাস পরিবর্তন: ${prismaStatus}`,
+      });
+
+      const resolvedTeletalkId = data?.teletalkUserId || data?.teleTalkTrackingId || application.teletalkUserId;
+
       // Refund wallet-paid funds once if transitioning to REJECTED from non-rejected
       if (prismaStatus === ApplicationStatus.REJECTED && application.status !== ApplicationStatus.REJECTED) {
         const walletPaidAmount =
@@ -563,7 +579,7 @@ export const adminService = {
         },
       });
 
-      return row;
+      return { updated: row, application, resolvedTeletalkId };
     });
 
     await recordAdminAudit('UPDATE_APPLICATION_STATUS', 'ApplicationRequest', applicationId, {
@@ -600,9 +616,32 @@ export const adminService = {
     const skip = (page - 1) * limit;
     const now = new Date();
 
+    const where: any = { deletedAt: null };
+    if (query.search && String(query.search).trim()) {
+      const q = String(query.search).trim();
+      where.OR = [
+        { title: { contains: q, mode: 'insensitive' } },
+        { titleBn: { contains: q, mode: 'insensitive' } },
+        { organization: { contains: q, mode: 'insensitive' } },
+      ];
+    }
+    if (query.status && query.status !== 'all') {
+      const st = String(query.status).toUpperCase();
+      if (st === 'OPEN' || st === 'ACTIVE') where.status = JobStatus.PUBLISHED;
+      else if (st === 'DRAFT') where.status = JobStatus.DRAFT;
+      else if (st === 'EXPIRED') where.status = JobStatus.EXPIRED;
+      else if (st === 'ARCHIVED') where.status = JobStatus.ARCHIVED;
+    }
+    if (query.category && query.category !== 'all') {
+      where.category = { slug: String(query.category) };
+    }
+    if (query.organization && String(query.organization).trim()) {
+      where.organization = { contains: String(query.organization).trim(), mode: 'insensitive' };
+    }
+
     const [jobs, total, active, draft, expiredPublished, archived] = await Promise.all([
       prisma.jobCircular.findMany({
-        where: { deletedAt: null },
+        where,
         skip,
         take: limit,
         include: {
@@ -611,7 +650,7 @@ export const adminService = {
         },
         orderBy: { createdAt: 'desc' },
       }),
-      prisma.jobCircular.count({ where: { deletedAt: null } }),
+      prisma.jobCircular.count({ where }),
       prisma.jobCircular.count({ where: { deletedAt: null, status: JobStatus.PUBLISHED, deadline: { gte: now } } }),
       prisma.jobCircular.count({ where: { deletedAt: null, status: JobStatus.DRAFT } }),
       prisma.jobCircular.count({ where: { deletedAt: null, status: JobStatus.PUBLISHED, deadline: { lt: now } } }),
@@ -683,7 +722,8 @@ export const adminService = {
 
     const officialFee = String(data.officialFee ?? data.govtFee ?? '200');
     const serviceFee = String(data.serviceCharge ?? data.serviceFee ?? '50');
-    const totalPositions = Number(data.totalPositions ?? data.totalPosts ?? 1);
+    const rawPos = Number(data.totalPositions ?? data.totalPosts ?? 1);
+    const totalPositions = Number.isFinite(rawPos) && rawPos >= 0 ? Math.floor(rawPos) : 1;
     const sourceUrl = data.sourceUrl ?? data.officialLink ?? null;
     const officialPdfUrl = data.officialPdfUrl ?? data.circularPdfUrl ?? null;
     const deadline = parseBengaliDate(data.deadline);
@@ -974,6 +1014,7 @@ export const adminService = {
       where: { id: { in: jobIds } },
       data: { deletedAt: new Date(), status: JobStatus.ARCHIVED },
     });
+    await recordAdminAudit('BULK_DELETE_JOBS', 'JobCircular', jobIds[0], { count: result.count, jobIds });
     return { success: true, count: result.count, message: `${result.count}টি সার্কুলার সফলভাবে মুছে ফেলা হয়েছে।` };
   },
 
@@ -992,6 +1033,7 @@ export const adminService = {
       where: { id: { in: jobIds } },
       data: { status: targetStatus },
     });
+    await recordAdminAudit('BULK_UPDATE_JOB_STATUS', 'JobCircular', jobIds[0], { count: result.count, status: targetStatus });
     return { success: true, count: result.count, message: `${result.count}টি সার্কুলারের স্ট্যাটাস সফলভাবে আপডেট হয়েছে!` };
   },
 
@@ -1125,9 +1167,16 @@ export const adminService = {
   deleteCategory: async (id: string, reassignTo?: string) => {
     await prisma.$transaction(async (tx) => {
       if (reassignTo && reassignTo !== id) {
+        const targetCat = await tx.category.findFirst({
+          where: { OR: [{ id: reassignTo }, { slug: reassignTo }] },
+          select: { id: true },
+        });
+        if (!targetCat) {
+          throw new AppError(status.BAD_REQUEST, 'টার্গেট ক্যাটাগরি খুঁজে পাওয়া যায়নি।');
+        }
         await tx.jobCircular.updateMany({
           where: { categoryId: id },
-          data: { categoryId: reassignTo },
+          data: { categoryId: targetCat.id },
         });
       }
       await tx.category.delete({ where: { id } });
@@ -1469,7 +1518,7 @@ export const adminService = {
           rawTextByPage: [
             {
               pageNumber: 1,
-              text: `গণপ্রজাতন্ত্রী বাংলাদেশ সরকার\n${extractedOrg}\nনিয়োগ বিজ্ঞপ্তি ২০২৬\n\n১. পদের বিবরণ ও পদসংখ্যা:\n${positions.map((p: any, i: number) => `(${i + 1}) পদের নাম: ${p.title} | পদসংখ্যা: ${p.posts || p.vacancies || 'উল্লেখিত'} টি | গ্রেড: ${p.grade || 'জাতীয় স্কেল'} | বেতন স্কেল: ${p.salary || 'জাতীয় বেতন স্কেল'} | শিক্ষাগত যোগ্যতা: ${p.minEducation || minEducation}`).join('\n')}\n\n২. আবেদনের বয়সসীমা: ${minAge} হতে ${maxAge} বছর (কোটাধারীদের ক্ষেত্রে ৩২ বছর পর্যন্ত)।\n৩. পরীক্ষার সরকারি ফি: ৳${officialFee} (টেলিটক সার্ভিস চার্জ ব্যতীত)।`,
+              text: `গণপ্রজাতন্ত্রী বাংলাদেশ সরকার\n${extractedOrg}\nনিয়োগ বিজ্ঞপ্তি ২০২৬\n\n১. পদের বিবরণ ও পদসংখ্যা:\n${positions.map((p: any, i: number) => `(${i + 1}) পদের নাম: ${p.name || p.title || 'পদ'} | পদসংখ্যা: ${p.posts || p.vacancies || 'উল্লেখিত'} টি | গ্রেড: ${p.grade || 'জাতীয় স্কেল'} | বেতন স্কেল: ${p.salary || 'জাতীয় বেতন স্কেল'} | শিক্ষাগত যোগ্যতা: ${p.minEducation || minEducation}`).join('\n')}\n\n২. আবেদনের বয়সসীমা: ${minAge} হতে ${maxAge} বছর (কোটাধারীদের ক্ষেত্রে ৩২ বছর পর্যন্ত)।\n৩. পরীক্ষার সরকারি ফি: ৳${officialFee} (টেলিটক সার্ভিস চার্জ ব্যতীত)।`,
             },
             {
               pageNumber: 2,
@@ -1691,7 +1740,7 @@ export const adminService = {
           rawTextByPage: [
             {
               pageNumber: 1,
-              text: `${extractedOrg}\nনিয়োগ বিজ্ঞপ্তি\n\n${positions.map((p: any, i: number) => `(${i + 1}) পদের নাম: ${p.title} | পদসংখ্যা: ${p.posts || 1} টি | গ্রেড: ${p.grade || '-'} | বেতন: ${p.salary || '-'}`).join('\n')}`,
+              text: `${extractedOrg}\nনিয়োগ বিজ্ঞপ্তি\n\n${positions.map((p: any, i: number) => `(${i + 1}) পদের নাম: ${p.name || p.title || 'পদ'} | পদসংখ্যা: ${p.posts || 1} টি | গ্রেড: ${p.grade || '-'} | বেতন: ${p.salary || '-'}`).join('\n')}`,
             },
           ],
         },
@@ -2018,9 +2067,11 @@ export const adminService = {
     const existingProfile = await prisma.companyProfile.findUnique({ where: { id } });
     if (existingProfile) {
       await prisma.companyProfile.delete({ where: { id } });
+      await recordAdminAudit('DELETE_COMPANY', 'CompanyProfile', id);
       return { success: true };
     }
     await prisma.organization.delete({ where: { id } });
+    await recordAdminAudit('DELETE_COMPANY', 'Organization', id);
     return { success: true };
   },
 
@@ -2040,7 +2091,14 @@ export const adminService = {
     const expiresVal = data.expiresAt ?? data.expiryDate;
     const stackableVal = data.stackable ?? data.allowCombineWithRaffle;
     const rawStatus = String(data.status || 'ACTIVE').toUpperCase();
-    const statusVal = rawStatus === 'INACTIVE' || rawStatus === 'PAUSED' ? 'INACTIVE' : 'ACTIVE';
+    const statusVal = rawStatus === 'EXPIRED' ? 'EXPIRED' : rawStatus === 'INACTIVE' || rawStatus === 'PAUSED' || rawStatus === 'DISABLED' ? 'DISABLED' : 'ACTIVE';
+
+    let parsedExpiresAt: Date | null = null;
+    if (expiresVal) {
+      const d = new Date(expiresVal);
+      if (isNaN(d.getTime())) throw new AppError(status.BAD_REQUEST, 'মেয়াদকালের তারিখ সঠিক নয়।');
+      parsedExpiresAt = d;
+    }
 
     return await prisma.coupon.create({
       data: {
@@ -2053,7 +2111,7 @@ export const adminService = {
         description: data.description || data.title || null,
         stackable: stackableVal !== undefined ? Boolean(stackableVal) : true,
         status: statusVal as any,
-        expiresAt: expiresVal ? new Date(expiresVal) : null,
+        expiresAt: parsedExpiresAt,
       },
     });
   },
@@ -2073,6 +2131,12 @@ export const adminService = {
 
   createRaffle: async (data: any) => {
     const endsVal = data.endsAt ?? data.endDate;
+    let parsedEndsAt: Date | null = null;
+    if (endsVal) {
+      const d = new Date(endsVal);
+      if (isNaN(d.getTime())) throw new AppError(status.BAD_REQUEST, 'শেষ তারিখ সঠিক নয়।');
+      parsedEndsAt = d;
+    }
     return await prisma.raffleCampaign.create({
       data: {
         title: String(data.title || 'নতুন র‍্যাফেল ক্যাম্পেইন').trim(),
@@ -2080,7 +2144,7 @@ export const adminService = {
         prizeDescription: data.prizeDescription || null,
         rewardAmount: Number(data.rewardAmount ?? data.prizeAmount ?? data.amount ?? data.bonusValue ?? 0),
         status: String(data.status || 'active').toLowerCase(),
-        endsAt: endsVal ? new Date(endsVal) : null,
+        endsAt: parsedEndsAt,
       },
     });
   },
@@ -2809,6 +2873,7 @@ export const adminService = {
   },
 
   handleDraftAction: async (action: string, draftId: string, _overrides?: any) => {
+    if (!draftId) throw new AppError(status.BAD_REQUEST, 'ড্রাফট আইডি প্রয়োজন।');
     if (action === 'approve') {
       if (draftId.startsWith('job-')) {
         const updated = await prisma.jobCircular.update({
@@ -2851,6 +2916,7 @@ export const adminService = {
   },
 
   approveVerification: async (draftId: string) => {
+    if (!draftId) throw new AppError(status.BAD_REQUEST, 'ড্রাফট আইডি প্রয়োজন।');
     if (draftId.startsWith('job-')) {
       const updated = await prisma.jobCircular.update({
         where: { id: draftId },
@@ -2871,6 +2937,7 @@ export const adminService = {
   },
 
   rejectVerification: async (draftId: string) => {
+    if (!draftId) throw new AppError(status.BAD_REQUEST, 'ড্রাফট আইডি প্রয়োজন।');
     if (draftId.startsWith('job-')) {
       await prisma.jobCircular.update({
         where: { id: draftId },
@@ -2889,6 +2956,32 @@ export const adminService = {
       success: true,
       message: 'সার্কুলার যাচাই বাতিল করা হয়েছে।',
     };
+  },
+
+  resolveDraftConflict: async (draftId: string, body: any) => {
+    if (!draftId) throw new AppError(status.BAD_REQUEST, 'ড্রাফট আইডি প্রয়োজন।');
+    const draft = await prisma.circularDraft.findUnique({ where: { id: draftId } });
+    if (draft) {
+      const parsed = (draft.rawSourceData as any) || {};
+      if (body?.field && body?.resolvedValue !== undefined) {
+        parsed[body.field] = body.resolvedValue;
+        await prisma.circularDraft.update({ where: { id: draftId }, data: { rawSourceData: parsed } });
+      }
+    }
+    await recordAdminAudit('RESOLVE_DRAFT_CONFLICT', 'CircularDraft', draftId, body);
+    return { draftId, resolved: true };
+  },
+
+  correctDraftField: async (draftId: string, body: any) => {
+    if (!draftId) throw new AppError(status.BAD_REQUEST, 'ড্রাফট আইডি প্রয়োজন।');
+    const draft = await prisma.circularDraft.findUnique({ where: { id: draftId } });
+    if (draft && body?.field && body?.value !== undefined) {
+      const parsed = (draft.rawSourceData as any) || {};
+      parsed[body.field] = body.value;
+      await prisma.circularDraft.update({ where: { id: draftId }, data: { rawSourceData: parsed } });
+    }
+    await recordAdminAudit('CORRECT_DRAFT_FIELD', 'CircularDraft', draftId, body);
+    return { draftId, corrected: true };
   },
 
   runVerification: async (draftId?: string) => {
