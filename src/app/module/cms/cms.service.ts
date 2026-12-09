@@ -175,7 +175,7 @@ export const cmsService = {
       supportEmail: cleanText(rawGeneral.supportEmail || rawGeneral.contactEmail || settings.contactEmail || 'support@moshiur.pro', 'support@moshiur.pro'),
       supportPhone: cleanPlaceholderPhone(rawGeneral.supportPhone || settings.supportPhone),
       whatsappNumber: cleanPlaceholderPhone(rawGeneral.whatsappNumber),
-      heroHeadline: 'সঠিক তথ্যে নির্ভুল সরকারি ও ব্যাংক চাকরি আবেদন',
+      heroHeadline: cleanText(rawGeneral.heroHeadline, 'সঠিক তথ্যে নির্ভুল সরকারি ও ব্যাংক চাকরি আবেদন'),
       footerCopyright: cleanText(
         rawGeneral.footerCopyright || rawGeneral.copyrightText,
         `© ${new Date().getFullYear()} চাকরি সেবা (job-portal.moshiur.pro) • সর্বস্বত্ব সংরক্ষিত।`
