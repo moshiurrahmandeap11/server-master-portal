@@ -81,7 +81,7 @@ export const adminExtendedController = {
 
   updateWalletTransaction: catchAsync(async (req: Request, res: Response) => {
     const id = req.params.id || req.body?.id || req.body?.transactionId;
-    const statusVal = req.body?.status;
+    const statusVal = req.body?.status || req.body?.decision;
     if (!id || !statusVal) return res.status(400).json({ success: false, message: 'ট্রানজেকশন আইডি এবং স্ট্যাটাস প্রয়োজন।' });
     const transaction = await adminExtendedService.updateWalletTransactionStatus(id, statusVal, req.body?.note);
     return res.status(200).json({ success: true, message: 'ট্রানজেকশন স্ট্যাটাস আপডেট হয়েছে।', transaction, data: transaction });
@@ -124,7 +124,7 @@ export const adminExtendedController = {
 
   updateRaffle: catchAsync(async (req: Request, res: Response) => {
     const raffle = await adminExtendedService.updateRaffle(req.params.id, req.body);
-    return res.status(200).json({ success: true, message: 'র‍্যাফেল ক্যাম্পেইন আপডেট হয়েছে।', raffle, data: raffle });
+    return res.status(200).json({ success: true, message: 'র‍্যাফেল ক্যাম্পেইন আপডেট হয়েছে।', raffle, campaign: raffle, data: raffle });
   }),
 
   // Support Tickets

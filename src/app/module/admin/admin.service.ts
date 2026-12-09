@@ -2034,16 +2034,26 @@ export const adminService = {
   createCoupon: async (data: any) => {
     const rawType = String(data.discountType || 'FIXED').toUpperCase();
     const discountType = rawType === 'PERCENTAGE' || rawType === 'PERCENT' ? 'PERCENTAGE' : 'FIXED';
+    const minSpendVal = data.minSpend ?? data.minServiceCharge;
+    const maxDiscountVal = data.maxDiscount ?? data.maxDiscountCap;
+    const usageLimitVal = data.usageLimit ?? data.globalUsageLimit;
+    const expiresVal = data.expiresAt ?? data.expiryDate;
+    const stackableVal = data.stackable ?? data.allowCombineWithRaffle;
+    const rawStatus = String(data.status || 'ACTIVE').toUpperCase();
+    const statusVal = rawStatus === 'INACTIVE' || rawStatus === 'PAUSED' ? 'INACTIVE' : 'ACTIVE';
+
     return await prisma.coupon.create({
       data: {
         code: String(data.code || '').trim().toUpperCase(),
         discountType,
         discountValue: Number(data.discountValue ?? data.value ?? 0),
-        minSpend: data.minSpend ? Number(data.minSpend) : null,
-        maxDiscount: data.maxDiscount ? Number(data.maxDiscount) : null,
-        usageLimit: data.usageLimit ? Number(data.usageLimit) : null,
-        status: (String(data.status || 'ACTIVE').toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE') as any,
-        expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
+        minSpend: minSpendVal !== undefined && minSpendVal !== '' && minSpendVal !== null ? Number(minSpendVal) : null,
+        maxDiscount: maxDiscountVal !== undefined && maxDiscountVal !== '' && maxDiscountVal !== null ? Number(maxDiscountVal) : null,
+        usageLimit: usageLimitVal !== undefined && usageLimitVal !== '' && usageLimitVal !== null ? Number(usageLimitVal) : null,
+        description: data.description || data.title || null,
+        stackable: stackableVal !== undefined ? Boolean(stackableVal) : true,
+        status: statusVal as any,
+        expiresAt: expiresVal ? new Date(expiresVal) : null,
       },
     });
   },
@@ -2062,11 +2072,15 @@ export const adminService = {
   },
 
   createRaffle: async (data: any) => {
+    const endsVal = data.endsAt ?? data.endDate;
     return await prisma.raffleCampaign.create({
       data: {
         title: String(data.title || 'নতুন র‍্যাফেল ক্যাম্পেইন').trim(),
-        rewardAmount: Number(data.rewardAmount ?? data.prizeAmount ?? data.amount ?? 0),
-        status: String(data.status || 'active'),
+        description: data.description || null,
+        prizeDescription: data.prizeDescription || null,
+        rewardAmount: Number(data.rewardAmount ?? data.prizeAmount ?? data.amount ?? data.bonusValue ?? 0),
+        status: String(data.status || 'active').toLowerCase(),
+        endsAt: endsVal ? new Date(endsVal) : null,
       },
     });
   },
@@ -2213,13 +2227,38 @@ export const adminService = {
 
   // Wallet Transactions
   getWalletTransactions: async () => {
-    return await prisma.walletTransaction.findMany({
+    const rows = await prisma.walletTransaction.findMany({
       take: 100,
       orderBy: { createdAt: 'desc' },
       include: {
         candidate: { select: { id: true, name: true, phone: true } },
       },
     });
+
+    const normalizeMethod = (m?: string | null) => {
+      const lower = String(m || '').toLowerCase();
+      if (lower === 'bkash') return 'bKash';
+      if (lower === 'nagad') return 'Nagad';
+      if (lower === 'rocket') return 'Rocket';
+      if (lower === 'admin_adjustment' || lower === 'admin' || lower === 'system') return 'Admin';
+      return 'Wallet';
+    };
+
+    return rows.map((row) => ({
+      ...row,
+      type: String(row.type || '').toLowerCase(),
+      status: String(row.status || '').toLowerCase(),
+      method: normalizeMethod(row.method),
+      candidateName: row.candidate?.name || 'অজানা প্রার্থী',
+      candidatePhone: row.candidate?.phone || '',
+      date: row.createdAt
+        ? new Date(row.createdAt).toLocaleDateString('bn-BD', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          })
+        : '',
+    }));
   },
 
   // Audit Logs

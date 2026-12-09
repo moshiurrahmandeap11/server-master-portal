@@ -355,6 +355,7 @@ export const adminController = {
     return res.status(200).json({
       success: true,
       raffles,
+      campaigns: raffles,
       data: raffles,
     });
   }),
@@ -366,6 +367,7 @@ export const adminController = {
       success: true,
       message: 'নতুন লটারি ক্যাম্পেইন তৈরি হয়েছে।',
       raffle,
+      campaign: raffle,
       data: raffle,
     });
   }),

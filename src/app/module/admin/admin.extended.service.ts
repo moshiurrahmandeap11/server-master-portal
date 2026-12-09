@@ -92,7 +92,7 @@ export const adminExtendedService = {
     startOfMonth.setHours(0, 0, 0, 0);
 
     const [expenses, budgetRow, mediaAgg, appCalls24h, searchCalls24h, totalCandidates, smsCount, emailCount] = await Promise.all([
-      prisma.expenseRecord.findMany({ orderBy: { incurredAt: 'desc' }, take: 50 }),
+      prisma.expenseRecord.findMany({ orderBy: { incurredAt: 'desc' }, take: 200 }),
       prisma.operationBudget.findUnique({ where: { id: 'global' } }),
       prisma.mediaItem.aggregate({ _sum: { fileSize: true }, _count: { id: true } }),
       prisma.applicationRequest.count({ where: { submittedAt: { gte: new Date(Date.now() - 86400000) } } }),
@@ -103,25 +103,135 @@ export const adminExtendedService = {
     ]);
 
     const budget = budgetRow || (await prisma.operationBudget.create({ data: { id: 'global' } }));
-    const totalSpent = expenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
-    const allocated = Number(budget.monthlyBudget || 100000);
+    const allocated = Number(budget.monthlyBudget || 45000);
+
+    const mappedExpenses = expenses.map((e) => {
+      let meta: any = {};
+      if (e.notes && e.notes.startsWith('{')) {
+        try {
+          meta = JSON.parse(e.notes);
+        } catch {
+          meta = {};
+        }
+      }
+      const amtBdt = Number(e.amount || 0);
+      return {
+        ...e,
+        amount: Number(meta.originalAmount ?? amtBdt),
+        amountBdt: amtBdt,
+        currency: meta.currency || 'BDT',
+        provider: meta.provider || 'Internal / Cloud',
+        billingPeriod: meta.billingPeriod || new Date(e.incurredAt).toISOString().slice(0, 7),
+        costNature: meta.costNature || 'ACTUAL_BILLED',
+        paymentStatus: meta.paymentStatus || 'paid',
+        expenseDate: meta.expenseDate || new Date(e.incurredAt).toISOString().slice(0, 10),
+        invoiceNumber: meta.invoiceNumber || '',
+        notes: meta.notes ?? (e.notes?.startsWith('{') ? '' : e.notes || ''),
+      };
+    });
+
+    const actualTotalBdt = mappedExpenses
+      .filter((e) => e.costNature === 'ACTUAL_BILLED')
+      .reduce((sum, e) => sum + e.amountBdt, 0);
+    const estimatedTotalBdt = mappedExpenses
+      .filter((e) => e.costNature === 'ESTIMATED_USAGE')
+      .reduce((sum, e) => sum + e.amountBdt, 0);
+    const projectedTotalBdt = actualTotalBdt + estimatedTotalBdt;
+    const burnRatePercent = allocated > 0 ? Math.round((projectedTotalBdt / allocated) * 100) : 0;
+
+    const categoryMap = new Map<string, { actual: number; estimated: number; count: number }>();
+    for (const exp of mappedExpenses) {
+      const cur = categoryMap.get(exp.category) || { actual: 0, estimated: 0, count: 0 };
+      if (exp.costNature === 'ESTIMATED_USAGE') cur.estimated += exp.amountBdt;
+      else cur.actual += exp.amountBdt;
+      cur.count += 1;
+      categoryMap.set(exp.category, cur);
+    }
+
+    const categoryBreakdown = Array.from(categoryMap.entries()).map(([category, vals]) => {
+      const totalBdt = vals.actual + vals.estimated;
+      const catBudget = Math.round(allocated / Math.max(1, categoryMap.size));
+      return {
+        category,
+        categoryNameBn: category,
+        budgetBdt: catBudget,
+        actualBdt: vals.actual,
+        estimatedBdt: vals.estimated,
+        totalBdt,
+        varianceBdt: catBudget - totalBdt,
+        burnPercent: catBudget > 0 ? Math.round((totalBdt / catBudget) * 100) : 0,
+        itemCount: vals.count,
+      };
+    });
+
+    const storageBytesUsed = Number(mediaAgg._sum.fileSize || 0);
+    const storageMb = Number((storageBytesUsed / (1024 * 1024)).toFixed(2));
+    const aiTokensUsed = (appCalls24h + searchCalls24h) * 250;
+    const aiEstimatedCostBdt = Number(((aiTokensUsed / 1000) * 0.04).toFixed(2));
+    const smsEstimatedCostBdt = Number((smsCount * 0.35).toFixed(2));
+    const emailEstimatedCostBdt = Number((emailCount * 0.05).toFixed(2));
+    const storageEstimatedCostBdt = Number(Math.max(15, (storageBytesUsed / (1024 * 1024 * 1024)) * 3).toFixed(2));
 
     return {
-      expenses: expenses.map((e) => ({ ...e, amount: Number(e.amount), amountBdt: Number(e.amount) })),
+      expenses: mappedExpenses,
+      config: {
+        monthlyBudgetBdt: allocated,
+        annualBudgetBdt: allocated * 12,
+        alertThresholdPercent: 80,
+        criticalThresholdPercent: 100,
+        updatedAt: budget.updatedAt.toISOString(),
+        updatedBy: budget.updatedBy || 'ADMIN-SUPER',
+      },
+      report: {
+        period: new Date().toISOString().slice(0, 7),
+        monthlyBudgetBdt: allocated,
+        actualTotalBdt,
+        estimatedTotalBdt,
+        projectedTotalBdt,
+        varianceBdt: allocated - projectedTotalBdt,
+        burnRatePercent,
+        isOverBudget: projectedTotalBdt > allocated,
+        isNearThreshold: burnRatePercent >= 80 && projectedTotalBdt <= allocated,
+        categoryBreakdown,
+        providerBreakdown: [],
+        activeAlerts: projectedTotalBdt > allocated ? ['মাসিক বাজেট সীমা অতিক্রম করেছে!'] : [],
+      },
       budget: {
         allocated,
         monthlyBudgetBdt: allocated,
         annualBudgetBdt: allocated * 12,
-        spent: totalSpent,
-        remaining: Math.max(0, allocated - totalSpent),
+        spent: projectedTotalBdt,
+        remaining: Math.max(0, allocated - projectedTotalBdt),
         marketingCap: Number(budget.marketingCap || 25000),
         infraCap: Number(budget.infraCap || 30000),
         currency: 'BDT',
       },
+      snapshot: {
+        totalCandidates,
+        activeCandidates: totalCandidates,
+        newCandidatesThisMonth: 0,
+        totalPublishedJobs: 0,
+        publishedJobsThisMonth: 0,
+        totalApplicationsAssisted: appCalls24h,
+        totalSearchQueriesRun: searchCalls24h,
+        totalMatchingScansRun: 0,
+        totalNotificationsDelivered: smsCount + emailCount,
+        aiTokensUsed,
+        aiEstimatedCostBdt,
+        smsMessagesSent: smsCount,
+        smsEstimatedCostBdt,
+        emailsSent: emailCount,
+        emailEstimatedCostBdt,
+        storageBytesUsed,
+        storageFormatted: `${storageMb} MB`,
+        storageEstimatedCostBdt,
+        totalEstimatedMonthlyCostBdt: aiEstimatedCostBdt + smsEstimatedCostBdt + emailEstimatedCostBdt + storageEstimatedCostBdt,
+        lastCalculatedAt: new Date().toISOString(),
+      },
       usage: {
         apiCalls24h: appCalls24h + searchCalls24h,
         mediaCount: mediaAgg._count.id,
-        storageMb: Number(((mediaAgg._sum.fileSize || 0) / (1024 * 1024)).toFixed(2)),
+        storageMb,
         totalCandidates,
         smsMessagesSent: smsCount,
         emailsSent: emailCount,
@@ -260,9 +370,9 @@ export const adminExtendedService = {
   updateWalletTransactionStatus: async (trxId: string, newStatusRaw: string, note?: string) => {
     const upper = String(newStatusRaw || '').toUpperCase();
     const targetStatus: TransactionStatus =
-      upper === 'COMPLETED' || upper === 'APPROVED'
+      upper === 'COMPLETED' || upper === 'APPROVED' || upper === 'APPROVE'
         ? TransactionStatus.COMPLETED
-        : upper === 'FAILED' || upper === 'REJECTED'
+        : upper === 'FAILED' || upper === 'REJECTED' || upper === 'REJECT'
         ? TransactionStatus.FAILED
         : TransactionStatus.PENDING;
 
@@ -382,14 +492,25 @@ export const adminExtendedService = {
   // 6. Coupons & Raffles Update
   updateCoupon: async (id: string, data: any) => {
     const allowed: any = {};
-    if (data.status !== undefined) allowed.status = data.status;
+    if (data.status !== undefined) {
+      const upper = String(data.status).toUpperCase();
+      allowed.status = upper === 'INACTIVE' || upper === 'PAUSED' ? 'INACTIVE' : 'ACTIVE';
+    }
     if (data.discountValue !== undefined) allowed.discountValue = Number(data.discountValue);
-    if (data.discountType !== undefined) allowed.discountType = data.discountType;
-    if (data.maxDiscount !== undefined) allowed.maxDiscount = data.maxDiscount ? Number(data.maxDiscount) : null;
-    if (data.minSpend !== undefined) allowed.minSpend = data.minSpend ? Number(data.minSpend) : null;
-    if (data.usageLimit !== undefined) allowed.usageLimit = data.usageLimit ? Number(data.usageLimit) : null;
-    if (data.expiresAt !== undefined) allowed.expiresAt = data.expiresAt ? new Date(data.expiresAt) : null;
-    if (data.stackable !== undefined) allowed.stackable = Boolean(data.stackable);
+    if (data.discountType !== undefined) {
+      const rawType = String(data.discountType).toUpperCase();
+      allowed.discountType = rawType === 'PERCENTAGE' || rawType === 'PERCENT' ? 'PERCENTAGE' : 'FIXED';
+    }
+    const maxDisc = data.maxDiscount !== undefined ? data.maxDiscount : data.maxDiscountCap;
+    if (maxDisc !== undefined) allowed.maxDiscount = maxDisc ? Number(maxDisc) : null;
+    const minSp = data.minSpend !== undefined ? data.minSpend : data.minServiceCharge;
+    if (minSp !== undefined) allowed.minSpend = minSp ? Number(minSp) : null;
+    const usageLim = data.usageLimit !== undefined ? data.usageLimit : data.globalUsageLimit;
+    if (usageLim !== undefined) allowed.usageLimit = usageLim ? Number(usageLim) : null;
+    const exp = data.expiresAt !== undefined ? data.expiresAt : data.expiryDate;
+    if (exp !== undefined) allowed.expiresAt = exp ? new Date(exp) : null;
+    const stack = data.stackable !== undefined ? data.stackable : data.allowCombineWithRaffle;
+    if (stack !== undefined) allowed.stackable = Boolean(stack);
     return await prisma.coupon.update({ where: { id }, data: allowed });
   },
 
@@ -1381,16 +1502,30 @@ export const adminExtendedService = {
   },
 
   addExpense: async (data: any) => {
-    const amount = Number(data.amount);
-    if (!Number.isFinite(amount) || amount <= 0) {
+    const rawAmount = Number(data.amount);
+    if (!Number.isFinite(rawAmount) || rawAmount <= 0) {
       throw new AppError(status.BAD_REQUEST, 'খরচের সঠিক পরিমাণ দিন।');
     }
+    const currency = data.currency === 'USD' ? 'USD' : 'BDT';
+    const amountBdt = currency === 'USD' ? Number((rawAmount * 122).toFixed(2)) : rawAmount;
+    const metaNotes = JSON.stringify({
+      originalAmount: rawAmount,
+      currency,
+      provider: data.provider || 'Internal',
+      billingPeriod: data.billingPeriod || new Date().toISOString().slice(0, 7),
+      costNature: data.costNature || 'ACTUAL_BILLED',
+      paymentStatus: data.paymentStatus || 'paid',
+      expenseDate: data.expenseDate || new Date().toISOString().slice(0, 10),
+      invoiceNumber: data.invoiceNumber || '',
+      notes: data.notes || '',
+    });
     return await prisma.expenseRecord.create({
       data: {
         title: String(data.title || 'অপারেশনাল খরচ'),
         category: String(data.category || 'operations'),
-        amount,
-        notes: data.notes || null,
+        amount: amountBdt,
+        incurredAt: data.expenseDate ? new Date(data.expenseDate) : new Date(),
+        notes: metaNotes,
         createdBy: 'ADMIN-SUPER',
       },
     });
