@@ -13,7 +13,7 @@ export const adminExtendedController = {
       return res.status(400).json({ success: false, message: 'কোনো ফাইল পাওয়া যায়নি।' });
     }
     const fileUrl = `/api/uploads/applicant-copies/${req.file.filename}`;
-    const applicationId = req.body?.applicationId as string | undefined;
+    const applicationId = (req.body?.applicationId || req.body?.appId) as string | undefined;
     const isAdmit = req.body?.kind === 'admit' || req.body?.docType === 'admit_card';
 
     if (applicationId) {
@@ -32,6 +32,7 @@ export const adminExtendedController = {
       fileUrl,
       applicantCopyPdfUrl: fileUrl,
       filename: req.file.filename,
+      fileName: req.file.filename,
     });
   }),
 
