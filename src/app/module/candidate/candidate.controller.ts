@@ -240,9 +240,16 @@ export const candidateController = {
   }),
 
   recommendationFeedback: catchAsync(async (req: Request, res: Response) => {
-    if (req.user?.candidateId && req.body?.jobId && req.body?.action) {
-      await candidateService.saveRecommendationFeedback(req.user.candidateId, req.body);
+    const jobId = String(req.body?.jobId || '').trim();
+    const action = String(req.body?.action || '').trim();
+    if (!jobId || !action) {
+      res.status(status.BAD_REQUEST).json({
+        success: false,
+        message: 'jobId এবং action আবশ্যক।',
+      });
+      return;
     }
+    await candidateService.saveRecommendationFeedback(req.user!.candidateId, req.body);
     res.status(status.OK).json({
       success: true,
       message: 'মতামত সফলভাবে গ্রহণ করা হয়েছে।',
