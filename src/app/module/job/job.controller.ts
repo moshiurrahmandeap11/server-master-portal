@@ -87,6 +87,7 @@ export const jobController = {
       message: 'চাকরি অনুসন্ধান সম্পন্ন।',
       jobs: result.jobs,
       total: result.total,
+      queryNormalized: result.queryNormalized,
       data: result.jobs,
       meta: result.meta,
     });

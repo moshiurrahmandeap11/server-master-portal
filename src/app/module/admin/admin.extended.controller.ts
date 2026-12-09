@@ -88,8 +88,8 @@ export const adminExtendedController = {
   }),
 
   bulkAssignCategory: catchAsync(async (req: Request, res: Response) => {
-    const { jobIds, categoryId } = req.body || {};
-    const result = await adminExtendedService.bulkAssignCategory(jobIds, categoryId);
+    const { jobIds, categoryId, targetCategoryId } = req.body || {};
+    const result = await adminExtendedService.bulkAssignCategory(jobIds, categoryId || targetCategoryId);
     return res.status(200).json({
       success: true,
       message: `${result.count}টি সার্কুলারে ক্যাটাগরি অ্যাসাইন করা হয়েছে।`,
@@ -200,7 +200,7 @@ export const adminExtendedController = {
 
   getCircularChanges: catchAsync(async (_req: Request, res: Response) => {
     const changes = await adminExtendedService.getCircularChanges();
-    return res.status(200).json({ success: true, changes, data: changes });
+    return res.status(200).json({ success: true, changes, proposals: changes, data: changes });
   }),
 
   createCircularChange: catchAsync(async (req: Request, res: Response) => {
@@ -209,7 +209,11 @@ export const adminExtendedController = {
   }),
 
   resolveCircularChange: catchAsync(async (req: Request, res: Response) => {
-    const action = req.path.endsWith('/dismiss') ? 'dismiss' : 'apply';
+    const bodyAction = String(req.body?.action || '').toLowerCase();
+    const action: 'apply' | 'dismiss' =
+      req.path.endsWith('/dismiss') || bodyAction === 'reject' || bodyAction === 'dismiss'
+        ? 'dismiss'
+        : 'apply';
     const change = await adminExtendedService.resolveCircularChange(req.params.id, action);
     return res.status(200).json({ success: true, change, data: change });
   }),
@@ -266,19 +270,24 @@ export const adminExtendedController = {
     return res.status(201).json({ success: true, placement, data: placement });
   }),
 
+  updateFeaturedJob: catchAsync(async (req: Request, res: Response) => {
+    const placement = await adminExtendedService.updateFeaturedPlacement(req.params.id, req.body);
+    return res.status(200).json({ success: true, placement, data: placement });
+  }),
+
   deleteFeaturedJob: catchAsync(async (req: Request, res: Response) => {
     await adminExtendedService.deleteFeaturedPlacement(req.params.id);
     return res.status(200).json({ success: true, message: 'ফিচার্ড তালিকা থেকে সরানো হয়েছে।' });
   }),
 
   getJobFeeds: catchAsync(async (_req: Request, res: Response) => {
-    const feeds = await adminExtendedService.getJobFeeds();
-    return res.status(200).json({ success: true, feeds, data: feeds });
+    const result = await adminExtendedService.getJobFeeds();
+    return res.status(200).json({ success: true, ...result, data: result.feeds });
   }),
 
   upsertJobFeed: catchAsync(async (req: Request, res: Response) => {
-    const feed = await adminExtendedService.upsertJobFeed(req.body, req.params.id);
-    return res.status(200).json({ success: true, feed, data: feed });
+    const result = await adminExtendedService.upsertJobFeed(req.body, req.params.id);
+    return res.status(200).json({ success: true, ...result, data: result });
   }),
 
   deleteJobFeed: catchAsync(async (req: Request, res: Response) => {
@@ -287,6 +296,7 @@ export const adminExtendedController = {
   }),
 
   rebuildJobFeeds: catchAsync(async (_req: Request, res: Response) => {
+    await adminExtendedService.rebuildJobFeeds();
     return res.status(200).json({ success: true, message: 'জব ফিড রিবিল্ড সম্পন্ন হয়েছে।' });
   }),
 
@@ -416,10 +426,52 @@ export const adminExtendedController = {
 
   getSearchAnalytics: catchAsync(async (_req: Request, res: Response) => {
     const [logs, totalJobs] = await Promise.all([
-      prisma.searchAnalyticsLog.findMany({ orderBy: { createdAt: 'desc' }, take: 200 }),
+      prisma.searchAnalyticsLog.findMany({ orderBy: { createdAt: 'desc' }, take: 500 }),
       prisma.jobCircular.count({ where: { status: 'PUBLISHED' } }),
     ]);
-    return res.status(200).json({ success: true, logs, totalSearches: logs.length, indexedJobs: totalJobs });
+
+    const popularMap = new Map<string, { query: string; count: number; lastResultCount: number }>();
+    const zeroMap = new Map<string, { query: string; count: number }>();
+
+    for (const log of logs) {
+      const raw = String(log.query || '').trim();
+      if (!raw) continue;
+      const key = raw.toLowerCase();
+      const existing = popularMap.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        popularMap.set(key, { query: raw, count: 1, lastResultCount: log.resultCount ?? 0 });
+      }
+      if ((log.resultCount ?? 0) === 0) {
+        const zExisting = zeroMap.get(key);
+        if (zExisting) {
+          zExisting.count += 1;
+        } else {
+          zeroMap.set(key, { query: raw, count: 1 });
+        }
+      }
+    }
+
+    const popularQueries = Array.from(popularMap.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 20);
+    const zeroResultQueries = Array.from(zeroMap.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 20);
+
+    return res.status(200).json({
+      success: true,
+      logs,
+      totalSearches: logs.length,
+      indexedJobs: totalJobs,
+      analytics: {
+        totalSearches: logs.length,
+        indexedJobs: totalJobs,
+        popularQueries,
+        zeroResultQueries,
+      },
+    });
   }),
 
   addExpense: catchAsync(async (req: Request, res: Response) => {

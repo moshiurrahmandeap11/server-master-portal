@@ -156,6 +156,7 @@ router.get('/deadlines', adminExtendedController.getDeadlines);
 router.post('/monitoring/run', adminExtendedController.runMonitoring);
 router.get('/circular-changes', adminExtendedController.getCircularChanges);
 router.post('/circular-changes', adminExtendedController.createCircularChange);
+router.post('/circular-changes/:id', adminExtendedController.resolveCircularChange);
 router.post('/circular-changes/:id/apply', adminExtendedController.resolveCircularChange);
 router.post('/circular-changes/:id/dismiss', adminExtendedController.resolveCircularChange);
 router.get('/notifications/deliveries', adminExtendedController.getNotificationDeliveries);
@@ -172,6 +173,7 @@ router.get('/content-studio/revisions', adminExtendedController.getContentStudio
 // Featured Jobs, Job Feeds, Job Matching & Publishing
 router.get('/featured-jobs', adminExtendedController.getFeaturedJobs);
 router.post('/featured-jobs', adminExtendedController.createFeaturedJob);
+router.patch('/featured-jobs/:id', adminExtendedController.updateFeaturedJob);
 router.delete('/featured-jobs/:id', adminExtendedController.deleteFeaturedJob);
 router.get('/job-feeds', adminExtendedController.getJobFeeds);
 router.post('/job-feeds', adminExtendedController.upsertJobFeed);

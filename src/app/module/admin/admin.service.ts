@@ -8,6 +8,7 @@ import { scraperEngine } from '../../utils/scraper';
 import { formatJobItem } from '../job/job.service';
 import { cmsService } from '../cms/cms.service';
 import { sendEmailSafely } from '../../utils/mailer';
+import { env } from '../../config/env';
 
 async function resolveOrCreateOrganizationSlug(
   organizationName?: string | null,
@@ -311,16 +312,25 @@ export const adminService = {
         take: limit,
         select: {
           id: true,
+          username: true,
           name: true,
           nameBn: true,
           email: true,
           phone: true,
           district: true,
           division: true,
+          nid: true,
+          quota: true,
           role: true,
+          status: true,
           isEmailVerified: true,
+          isVerified: true,
           walletBalance: true,
           createdAt: true,
+          educations: {
+            select: { id: true, level: true, examTitle: true },
+            orderBy: { createdAt: 'desc' },
+          },
           _count: { select: { applications: true, documents: true } },
         },
         orderBy: { createdAt: 'desc' },
@@ -331,6 +341,12 @@ export const adminService = {
     return {
       candidates: candidates.map((c) => ({
         ...c,
+        accountStatus: String(c.status || 'ACTIVE').toLowerCase(),
+        education: (c.educations || []).map((e) => ({
+          id: e.id,
+          level: e.level,
+          degree: e.examTitle || e.level,
+        })),
         walletBalance: Number(c.walletBalance),
         applicationsCount: c._count.applications,
         documentsCount: c._count.documents,
@@ -343,10 +359,11 @@ export const adminService = {
     const candidate = await prisma.candidate.findUnique({
       where: { id },
       include: {
-        educations: true,
-        documents: true,
+        educations: { orderBy: { passingYear: 'desc' } },
+        documents: { orderBy: { createdAt: 'desc' } },
         applications: { include: { job: true }, orderBy: { submittedAt: 'desc' } },
-        transactions: { orderBy: { createdAt: 'desc' }, take: 20 },
+        savedJobs: { include: { job: true }, orderBy: { createdAt: 'desc' } },
+        transactions: { orderBy: { createdAt: 'desc' }, take: 30 },
       },
     });
 
@@ -354,9 +371,29 @@ export const adminService = {
       throw new AppError(status.NOT_FOUND, 'প্রার্থী অ্যাকাউন্ট পাওয়া যায়নি।');
     }
 
+    const recipients = [candidate.id, candidate.email, candidate.phone].filter(Boolean) as string[];
+    const notifications = recipients.length > 0
+      ? await prisma.notificationDelivery.findMany({
+          where: { recipient: { in: recipients } },
+          orderBy: { createdAt: 'desc' },
+          take: 25,
+        })
+      : [];
+
     const { passwordHash: _, ...safeCandidate } = candidate;
+    const mappedEducation = (candidate.educations || []).map((e) => ({
+      ...e,
+      degree: e.examTitle || e.level,
+      subject: e.groupMajor || '',
+      boardOrUniversity: e.boardUniversity || e.institute || '',
+    }));
+
     return {
       ...safeCandidate,
+      accountStatus: String(candidate.status || 'ACTIVE').toLowerCase(),
+      photoUrl: candidate.avatarUrl || '',
+      education: mappedEducation,
+      notifications,
       walletBalance: Number(safeCandidate.walletBalance),
     };
   },
@@ -964,21 +1001,54 @@ export const adminService = {
       orderBy: { orderIndex: 'asc' },
       include: { _count: { select: { jobs: true } } },
     });
-    return rows.map((c) => ({
-      ...c,
-      nameBn: c.titleBn || c.titleEn || c.slug,
-      nameEn: c.titleEn || c.titleBn || c.slug,
-    }));
+    const slugToId = new Map<string, string>();
+    for (const r of rows) {
+      slugToId.set(r.slug, r.id);
+      slugToId.set(r.id, r.id);
+    }
+    return rows.map((c) => {
+      const nameBn = c.titleBn || c.titleEn || c.slug;
+      const nameEn = c.titleEn || c.titleBn || c.slug;
+      const parentId = c.parentSlug ? (slugToId.get(c.parentSlug) || c.parentSlug) : null;
+      const jobCount = c._count?.jobs ?? 0;
+      return {
+        ...c,
+        nameBn,
+        nameEn,
+        name_bn: nameBn,
+        name_en: nameEn,
+        description_bn: c.description || '',
+        description_en: '',
+        parent_id: parentId,
+        is_active: c.isActive,
+        is_featured: false,
+        display_order: c.orderIndex,
+        job_count: jobCount,
+        jobCount,
+      };
+    });
   },
 
   createCategory: async (data: any) => {
-    const titleBn = String(data.titleBn || data.nameBn || data.title || '').trim();
-    const titleEn = String(data.titleEn || data.nameEn || titleBn).trim();
+    const titleBn = String(data.titleBn || data.nameBn || data.name_bn || data.title || '').trim();
+    const titleEn = String(data.titleEn || data.nameEn || data.name_en || titleBn).trim();
     if (!titleBn) {
       throw new AppError(status.BAD_REQUEST, 'ক্যাটাগরির বাংলা নাম প্রদান করুন।');
     }
     const id = String(data.id || data.slug || `cat-${Date.now().toString(36)}`).replace(/^\/+/, '');
     const slug = String(data.slug || id).replace(/^\/+/, '');
+    const rawParent = data.parentSlug ?? data.parent_id ?? null;
+    let parentSlug: string | null = rawParent ? String(rawParent).trim() : null;
+    if (parentSlug) {
+      const parentCat = await prisma.category.findFirst({
+        where: { OR: [{ id: parentSlug }, { slug: parentSlug }] },
+        select: { slug: true },
+      });
+      if (parentCat) parentSlug = parentCat.slug;
+    }
+    const rawIsActive = data.isActive !== undefined ? data.isActive : data.is_active;
+    const rawOrder = data.orderIndex !== undefined ? data.orderIndex : data.display_order;
+    const description = data.description ?? data.description_bn ?? data.description_en ?? null;
 
     const created = await prisma.category.create({
       data: {
@@ -987,19 +1057,47 @@ export const adminService = {
         titleBn,
         titleEn,
         icon: data.icon || 'Briefcase',
-        description: data.description || null,
-        parentSlug: data.parentSlug || null,
-        isActive: data.isActive !== false,
-        orderIndex: Number(data.orderIndex || 0),
+        description: description || null,
+        parentSlug,
+        isActive: rawIsActive !== false,
+        orderIndex: Number(rawOrder || 0),
       },
     });
     await recordAdminAudit('CREATE_CATEGORY', 'Category', id);
-    return { ...created, nameBn: created.titleBn, nameEn: created.titleEn };
+    return {
+      ...created,
+      nameBn: created.titleBn,
+      nameEn: created.titleEn,
+      name_bn: created.titleBn,
+      name_en: created.titleEn,
+      is_active: created.isActive,
+      display_order: created.orderIndex,
+      parent_id: rawParent || null,
+      job_count: 0,
+    };
   },
 
   updateCategory: async (id: string, data: any) => {
-    const titleBn = data.titleBn ?? data.nameBn;
-    const titleEn = data.titleEn ?? data.nameEn;
+    const titleBn = data.titleBn ?? data.nameBn ?? data.name_bn;
+    const titleEn = data.titleEn ?? data.nameEn ?? data.name_en;
+    const description = data.description !== undefined ? data.description : data.description_bn;
+    const rawParent = data.parentSlug !== undefined ? data.parentSlug : data.parent_id;
+    let parentSlug: string | null | undefined = undefined;
+    if (rawParent !== undefined) {
+      if (!rawParent) {
+        parentSlug = null;
+      } else {
+        const pStr = String(rawParent).trim();
+        const parentCat = await prisma.category.findFirst({
+          where: { OR: [{ id: pStr }, { slug: pStr }] },
+          select: { slug: true },
+        });
+        parentSlug = parentCat ? parentCat.slug : pStr;
+      }
+    }
+    const rawIsActive = data.isActive !== undefined ? data.isActive : data.is_active;
+    const rawOrder = data.orderIndex !== undefined ? data.orderIndex : data.display_order;
+
     const updated = await prisma.category.update({
       where: { id },
       data: {
@@ -1007,13 +1105,21 @@ export const adminService = {
         ...(titleBn !== undefined ? { titleBn } : {}),
         ...(titleEn !== undefined ? { titleEn } : {}),
         ...(data.icon !== undefined ? { icon: data.icon } : {}),
-        ...(data.description !== undefined ? { description: data.description } : {}),
-        ...(data.parentSlug !== undefined ? { parentSlug: data.parentSlug } : {}),
-        ...(data.isActive !== undefined ? { isActive: Boolean(data.isActive) } : {}),
-        ...(data.orderIndex !== undefined ? { orderIndex: Number(data.orderIndex) } : {}),
+        ...(description !== undefined ? { description: description || null } : {}),
+        ...(parentSlug !== undefined ? { parentSlug } : {}),
+        ...(rawIsActive !== undefined ? { isActive: Boolean(rawIsActive) } : {}),
+        ...(rawOrder !== undefined ? { orderIndex: Number(rawOrder) || 0 } : {}),
       },
     });
-    return { ...updated, nameBn: updated.titleBn, nameEn: updated.titleEn };
+    return {
+      ...updated,
+      nameBn: updated.titleBn,
+      nameEn: updated.titleEn,
+      name_bn: updated.titleBn,
+      name_en: updated.titleEn,
+      is_active: updated.isActive,
+      display_order: updated.orderIndex,
+    };
   },
 
   deleteCategory: async (id: string, reassignTo?: string) => {
@@ -1033,12 +1139,51 @@ export const adminService = {
   // Job Sources & Spider (5 Official Bangladesh Portals + Gemini API)
   getAllSources: async () => {
     await scraperEngine.ensureDefaultSources();
-    const sources = await prisma.jobSource.findMany({
-      orderBy: { trustScore: 'desc' },
-    });
+    const [sources, runSums] = await Promise.all([
+      prisma.jobSource.findMany({
+        orderBy: { trustScore: 'desc' },
+      }),
+      prisma.spiderRunRecord.groupBy({
+        by: ['sourceId'],
+        _sum: { itemsAdded: true, itemsFound: true },
+      }),
+    ]);
+
+    const collectedMap = new Map<string, number>();
+    for (const r of runSums) {
+      if (r.sourceId) {
+        collectedMap.set(r.sourceId, r._sum.itemsAdded || r._sum.itemsFound || 0);
+      }
+    }
+
+    const freqToMinutes = (freq?: string | null) => {
+      if (!freq) return 360;
+      const n = Number(freq);
+      if (Number.isFinite(n) && n > 0) return n;
+      if (freq === 'hourly') return 60;
+      if (freq === '3hours') return 180;
+      if (freq === '12hours') return 720;
+      if (freq === 'daily') return 1440;
+      return 360;
+    };
+
+    const typeToMethod = (t?: string | null) => {
+      if (t === 'rss' || t === 'rss_feed') return 'rss_feed';
+      if (t === 'api' || t === 'json_api') return 'json_api';
+      if (t === 'pdf' || t === 'gemini_ocr_pdf') return 'gemini_ocr_pdf';
+      return 'html_scrape';
+    };
+
     return sources.map((s) => ({
       ...s,
+      sourceUrl: s.targetUrl,
       enabled: s.isEnabled,
+      classification: s.type === 'news' || s.type === 'job_board' || s.type === 'custom_api' ? s.type : 'official',
+      collectionMethod: typeToMethod(s.type),
+      scanIntervalMinutes: freqToMinutes(s.frequency),
+      metrics: {
+        collected: collectedMap.get(s.id) || 0,
+      },
       healthStatus: s.isEnabled
         ? (s.healthStatus === 'disabled' || s.healthStatus === 'paused' ? 'healthy' : s.healthStatus)
         : 'paused',
@@ -1047,24 +1192,40 @@ export const adminService = {
 
   createSource: async (data: any) => {
     const id = data.id || `src-${Date.now().toString(36)}`;
-    return await prisma.jobSource.create({
+    const targetUrl = String(data.targetUrl || data.sourceUrl || '').trim();
+    if (!targetUrl) {
+      throw new AppError(status.BAD_REQUEST, 'সোর্স URL প্রদান করুন।');
+    }
+    const isEnabled = data.isEnabled !== undefined ? Boolean(data.isEnabled) : data.enabled !== false;
+    const freq = data.frequency || (data.scanIntervalMinutes ? String(data.scanIntervalMinutes) : '360');
+    const created = await prisma.jobSource.create({
       data: {
         id,
         name: data.name,
-        targetUrl: data.targetUrl,
-        type: data.type || 'rss',
-        frequency: data.frequency || 'hourly',
-        isEnabled: data.isEnabled !== false,
+        targetUrl,
+        type: data.type || data.classification || data.collectionMethod || 'official',
+        frequency: String(freq),
+        isEnabled,
         trustScore: Number(data.trustScore ?? 90),
-        healthStatus: 'healthy',
+        healthStatus: isEnabled ? 'healthy' : 'paused',
       },
     });
+    return { ...created, sourceUrl: created.targetUrl, enabled: created.isEnabled };
   },
 
   updateSource: async (id: string, data: any) => {
     const allowed: any = {};
     for (const k of ['name', 'targetUrl', 'type', 'frequency', 'isEnabled', 'trustScore', 'healthStatus', 'lastError']) {
       if (data[k] !== undefined) allowed[k] = data[k];
+    }
+    if (data.sourceUrl !== undefined && allowed.targetUrl === undefined) {
+      allowed.targetUrl = data.sourceUrl;
+    }
+    if (data.classification !== undefined && allowed.type === undefined) {
+      allowed.type = data.classification;
+    }
+    if (data.scanIntervalMinutes !== undefined && allowed.frequency === undefined) {
+      allowed.frequency = String(data.scanIntervalMinutes);
     }
     if (data.enabled !== undefined && allowed.isEnabled === undefined) {
       allowed.isEnabled = Boolean(data.enabled);
@@ -1076,7 +1237,7 @@ export const adminService = {
       where: { id },
       data: allowed,
     });
-    return { ...updated, enabled: updated.isEnabled };
+    return { ...updated, sourceUrl: updated.targetUrl, enabled: updated.isEnabled };
   },
 
   deleteSource: async (id: string) => {
@@ -1676,42 +1837,190 @@ export const adminService = {
 
   // Companies CRUD
   getAllCompanies: async () => {
-    return await prisma.companyProfile.findMany({
-      orderBy: { createdAt: 'desc' },
+    const [profiles, orgs] = await Promise.all([
+      prisma.companyProfile.findMany({ orderBy: { createdAt: 'desc' } }),
+      prisma.organization.findMany({ orderBy: { createdAt: 'desc' } }),
+    ]);
+
+    const norm = (s?: string | null) => String(s || '').trim().toLowerCase();
+    const normalizeOrgType = (t?: string | null) => {
+      const v = norm(t);
+      if (!v || v === 'govt' || v === 'government' || v.includes('সরকারি')) return 'government';
+      if (v === 'bank' || v.includes('ব্যাংক')) return 'bank';
+      if (v === 'autonomous' || v.includes('স্বায়ত্তশাসিত')) return 'autonomous';
+      if (v === 'ngo' || v.includes('এনজিও')) return 'ngo';
+      return 'private';
+    };
+    const seenKeys = new Set<string>();
+
+    const mappedProfiles = profiles.map((c) => {
+      seenKeys.add(norm(c.slug));
+      seenKeys.add(norm(c.companyName));
+      const orgType = normalizeOrgType(c.type);
+      return {
+        ...c,
+        name: c.companyName,
+        nameBn: c.companyName,
+        organizationType: orgType,
+        industry: orgType === 'government' ? 'সরকারি মন্ত্রণালয় / অধিদপ্তর' : orgType === 'bank' ? 'ব্যাংক ও আর্থিক প্রতিষ্ঠান' : 'প্রতিষ্ঠান',
+        district: 'ঢাকা',
+        division: 'Dhaka',
+        website: c.websiteUrl || '',
+        logo: c.logoUrl || '',
+        contactEmail: c.email || '',
+        contactPhone: c.phone || '',
+        verified: c.isVerified,
+        status: 'active',
+      };
     });
+
+    const mappedOrgs = orgs
+      .filter((o) => !seenKeys.has(norm(o.slug)) && !seenKeys.has(norm(o.name)))
+      .map((o) => {
+        const orgType = normalizeOrgType(o.type);
+        return {
+          id: o.id,
+          companyName: o.name,
+          name: o.name,
+          nameBn: o.nameBn || o.name,
+          slug: o.slug,
+          type: orgType,
+          organizationType: orgType,
+          industry: orgType === 'government' ? 'সরকারি মন্ত্রণালয় / অধিদপ্তর' : orgType === 'bank' ? 'ব্যাংক ও আর্থিক প্রতিষ্ঠান' : 'প্রতিষ্ঠান',
+          district: 'ঢাকা',
+          division: 'Dhaka',
+          websiteUrl: o.websiteUrl || '',
+          website: o.websiteUrl || '',
+          logoUrl: o.logoUrl || '',
+          logo: o.logoUrl || '',
+          description: o.description || '',
+          isVerified: o.isActive,
+          verified: o.isActive,
+          email: '',
+          contactEmail: '',
+          phone: '',
+          contactPhone: '',
+          status: o.isActive ? 'active' : 'suspended',
+          createdAt: o.createdAt,
+          updatedAt: o.updatedAt,
+        };
+      });
+
+    return [...mappedProfiles, ...mappedOrgs];
   },
 
   createCompany: async (data: any) => {
     const id = data.id || `comp-${Date.now().toString(36)}`;
-    const slug = data.slug || `${String(data.companyName || 'org').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${id.slice(-4)}`;
-    return await prisma.companyProfile.create({
+    const companyName = String(data.companyName || data.nameBn || data.name || '').trim();
+    if (!companyName) {
+      throw new AppError(status.BAD_REQUEST, 'প্রতিষ্ঠানের নাম প্রদান করুন।');
+    }
+    const slug = data.slug || `${companyName.toLowerCase().replace(/[^a-z0-9\u0980-\u09FF]+/g, '-')}-${id.slice(-4)}`;
+    const created = await prisma.companyProfile.create({
       data: {
         id,
-        companyName: data.companyName,
+        companyName,
         slug,
-        type: data.type || 'private',
-        websiteUrl: data.websiteUrl || null,
-        logoUrl: data.logoUrl || null,
-        isVerified: Boolean(data.isVerified),
-        email: data.email || null,
-        phone: data.phone || null,
+        type: data.type || data.organizationType || 'private',
+        websiteUrl: data.websiteUrl || data.website || null,
+        logoUrl: data.logoUrl || data.logo || null,
+        isVerified: data.isVerified !== undefined ? Boolean(data.isVerified) : Boolean(data.verified),
+        email: data.email || data.contactEmail || null,
+        phone: data.phone || data.contactPhone || null,
       },
     });
+    return {
+      ...created,
+      name: created.companyName,
+      nameBn: created.companyName,
+      organizationType: created.type || 'private',
+      website: created.websiteUrl || '',
+      logo: created.logoUrl || '',
+      verified: created.isVerified,
+      contactEmail: created.email || '',
+      contactPhone: created.phone || '',
+      status: 'active',
+    };
   },
 
   updateCompany: async (id: string, data: any) => {
-    const allowed: any = {};
-    for (const k of ['companyName', 'slug', 'type', 'websiteUrl', 'logoUrl', 'isVerified', 'email', 'phone']) {
-      if (data[k] !== undefined) allowed[k] = data[k];
+    const existingProfile = await prisma.companyProfile.findUnique({ where: { id } });
+    if (existingProfile) {
+      const allowed: any = {};
+      if (data.companyName !== undefined || data.name !== undefined || data.nameBn !== undefined) {
+        allowed.companyName = String(data.companyName ?? data.nameBn ?? data.name).trim();
+      }
+      if (data.slug !== undefined) allowed.slug = data.slug;
+      if (data.type !== undefined || data.organizationType !== undefined) {
+        allowed.type = data.type ?? data.organizationType;
+      }
+      if (data.websiteUrl !== undefined || data.website !== undefined) {
+        allowed.websiteUrl = data.websiteUrl ?? data.website ?? null;
+      }
+      if (data.logoUrl !== undefined || data.logo !== undefined) {
+        allowed.logoUrl = data.logoUrl ?? data.logo ?? null;
+      }
+      if (data.isVerified !== undefined || data.verified !== undefined) {
+        allowed.isVerified = Boolean(data.isVerified ?? data.verified);
+      }
+      if (data.email !== undefined || data.contactEmail !== undefined) {
+        allowed.email = data.email ?? data.contactEmail ?? null;
+      }
+      if (data.phone !== undefined || data.contactPhone !== undefined) {
+        allowed.phone = data.phone ?? data.contactPhone ?? null;
+      }
+      const updated = await prisma.companyProfile.update({
+        where: { id },
+        data: allowed,
+      });
+      return {
+        ...updated,
+        name: updated.companyName,
+        nameBn: updated.companyName,
+        organizationType: updated.type || 'private',
+        website: updated.websiteUrl || '',
+        logo: updated.logoUrl || '',
+        verified: updated.isVerified,
+        contactEmail: updated.email || '',
+        contactPhone: updated.phone || '',
+        status: 'active',
+      };
     }
-    return await prisma.companyProfile.update({
+
+    const existingOrg = await prisma.organization.findUnique({ where: { id } });
+    if (!existingOrg) {
+      throw new AppError(status.NOT_FOUND, 'প্রতিষ্ঠান পাওয়া যায়নি।');
+    }
+    const updatedOrg = await prisma.organization.update({
       where: { id },
-      data: allowed,
+      data: {
+        ...(data.name !== undefined || data.companyName !== undefined ? { name: data.name ?? data.companyName } : {}),
+        ...(data.nameBn !== undefined ? { nameBn: data.nameBn } : {}),
+        ...(data.type !== undefined || data.organizationType !== undefined ? { type: data.type ?? data.organizationType } : {}),
+        ...(data.websiteUrl !== undefined || data.website !== undefined ? { websiteUrl: data.websiteUrl ?? data.website ?? null } : {}),
+        ...(data.logoUrl !== undefined || data.logo !== undefined ? { logoUrl: data.logoUrl ?? data.logo ?? null } : {}),
+        ...(data.description !== undefined ? { description: data.description } : {}),
+        ...(data.verified !== undefined || data.isVerified !== undefined ? { isActive: Boolean(data.verified ?? data.isVerified) } : {}),
+      },
     });
+    return {
+      ...updatedOrg,
+      nameBn: updatedOrg.nameBn || updatedOrg.name,
+      organizationType: updatedOrg.type || 'government',
+      website: updatedOrg.websiteUrl || '',
+      logo: updatedOrg.logoUrl || '',
+      verified: updatedOrg.isActive,
+      status: updatedOrg.isActive ? 'active' : 'suspended',
+    };
   },
 
   deleteCompany: async (id: string) => {
-    await prisma.companyProfile.delete({ where: { id } });
+    const existingProfile = await prisma.companyProfile.findUnique({ where: { id } });
+    if (existingProfile) {
+      await prisma.companyProfile.delete({ where: { id } });
+      return { success: true };
+    }
+    await prisma.organization.delete({ where: { id } });
     return { success: true };
   },
 
@@ -1923,8 +2232,9 @@ export const adminService = {
 
   // Gemini Browser Spider Hub & Autonomous Automation
   getSpiderStatus: async () => {
-    const [jobs, drafts, sources] = await Promise.all([
+    const [jobs, drafts, sources, autoPublishCfg] = await Promise.all([
       prisma.jobCircular.findMany({
+        where: { deletedAt: null },
         take: 50,
         orderBy: { createdAt: 'desc' },
       }),
@@ -1933,6 +2243,7 @@ export const adminService = {
         orderBy: { createdAt: 'desc' },
       }),
       prisma.jobSource.findMany(),
+      prisma.jobFeedConfig.findUnique({ where: { slug: 'spider-auto-publish' } }),
     ]);
 
     const formattedJobs = jobs.map((j) => formatJobItem(j));
@@ -1940,7 +2251,7 @@ export const adminService = {
     return {
       success: true,
       spiderStatus: 'active',
-      autoPublish: true,
+      autoPublish: autoPublishCfg ? Boolean(autoPublishCfg.isActive) : false,
       engine: 'Gemini 3.5 Flash-Lite AI Scraper & Teletalk Live Engine',
       workers: [
         { id: 'worker-gemini-1', name: 'Gemini Primary Worker', status: 'idle', lastActive: new Date() },
@@ -2055,6 +2366,10 @@ export const adminService = {
           },
         });
 
+        if (isPublished) {
+          dispatchJobPublishAlerts(createdJob).catch(() => {});
+        }
+
         return {
           success: true,
           message: isPublished ? 'সার্কুলারটি সরাসরি লাইভ পাবলিশ করা হয়েছে।' : 'সার্কুলারটি ড্রাফট হিসেবে সংরক্ষিত হয়েছে।',
@@ -2063,10 +2378,24 @@ export const adminService = {
       }
 
       case 'toggle_auto_publish': {
+        const existing = await prisma.jobFeedConfig.findUnique({ where: { slug: 'spider-auto-publish' } });
+        const nextAutoPublish = !(existing ? Boolean(existing.isActive) : false);
+        await prisma.jobFeedConfig.upsert({
+          where: { slug: 'spider-auto-publish' },
+          update: { isActive: nextAutoPublish },
+          create: {
+            name: 'Spider Auto Publish',
+            slug: 'spider-auto-publish',
+            feedType: 'spider_policy',
+            isActive: nextAutoPublish,
+          },
+        });
         return {
           success: true,
-          autoPublish: true,
-          message: 'অটো-পাবলিশ পলিসি আপডেট সম্পন্ন।',
+          autoPublish: nextAutoPublish,
+          message: nextAutoPublish
+            ? 'অটো-পাবলিশ চালু হয়েছে (নতুন সার্কুলার সরাসরি লাইভ হবে)।'
+            : 'খসড়া অনুমোদন মোড চালু হয়েছে (পাবলিশের আগে অ্যাডমিন রিভিউ লাগবে)।',
         };
       }
 
@@ -2260,66 +2589,183 @@ export const adminService = {
   },
 
   getAutomationTasksList: async () => {
+    const [cfgRow, runs] = await Promise.all([
+      prisma.jobFeedConfig.findUnique({ where: { slug: 'automation-tasks-config' } }),
+      prisma.spiderRunRecord.findMany({ orderBy: { createdAt: 'desc' }, take: 30 }),
+    ]);
+
+    const storedMap = cfgRow?.rules && typeof cfgRow.rules === 'object' ? (cfgRow.rules as Record<string, any>) : {};
+    const defaultStatus = env.ENABLE_AUTO_CRON ? 'ACTIVE' : 'PAUSED';
+
+    const baseTasks = [
+      {
+        id: 'task-teletalk-scraper',
+        title: 'Teletalk Alljobs Live Scraping',
+        titleBn: 'টেলিটক অলজবস লাইভ ক্রলিং ও সার্কুলার সংগ্রহ',
+        descriptionBn: 'সরকারি ও টেলিটক পোর্টাল থেকে নতুন সার্কুলার সংগ্রহ করে খসড়া কিউতে যুক্ত করে',
+        schedule: 'প্রতি ৬ ঘণ্টা পর',
+        cronExpression: '0 */6 * * *',
+      },
+      {
+        id: 'task-gemini-parser',
+        title: 'Gemini AI Circular Parser',
+        titleBn: 'জেমিনি এআই সার্কুলার যাচাই ও বিশ্লেষণ',
+        descriptionBn: 'অপেক্ষমাণ খসড়া সার্কুলারগুলোর শিরোনাম, প্রতিষ্ঠান ও ডেডলাইন যাচাই করে',
+        schedule: 'অন-ডিমান্ড ও নতুন ড্রাফট আসার সাথে',
+        cronExpression: 'অন-ডিমান্ড',
+      },
+      {
+        id: 'task-data-audit',
+        title: 'Daily Data Integrity Audit',
+        titleBn: 'ডেডলাইন ও ডাটাবেজ অডিট সুইপ',
+        descriptionBn: 'মেয়াদোত্তীর্ণ সার্কুলার বন্ধ করে এবং জরুরি ডেডলাইন অ্যালার্ট যাচাই করে',
+        schedule: 'প্রতি ১ ঘণ্টা পর',
+        cronExpression: '0 * * * *',
+      },
+    ];
+
+    const tasks = baseTasks.map((t) => {
+      const saved = storedMap[t.id] || {};
+      const matchingRun = runs.find((r) => r.sourceId === t.id);
+      return {
+        ...t,
+        status: saved.status || defaultStatus,
+        lastRun: saved.lastRun || (matchingRun ? matchingRun.createdAt.toISOString() : null),
+        lastRunAt: saved.lastRun || (matchingRun ? matchingRun.createdAt.toISOString() : null),
+      };
+    });
+
+    const successRuns = runs.filter((r) => !/fail|error/i.test(String(r.status || ''))).length;
+    const successRate = runs.length > 0 ? Math.round((successRuns / runs.length) * 1000) / 10 : 100;
+    const lastSync = runs[0]?.createdAt ? runs[0].createdAt.toISOString() : null;
+
+    const history = runs.map((r) => ({
+      id: r.id,
+      taskId: r.sourceId || 'automation',
+      taskTitle: r.sourceName,
+      status: /fail|error/i.test(String(r.status || '')) ? 'FAILED' : 'SUCCESS',
+      durationMs: r.durationMs,
+      messageBn: r.error || `${r.itemsFound}টি যাচাই, ${r.itemsAdded}টি নতুন যুক্ত`,
+      startedAt: r.createdAt.toISOString(),
+      executedAt: r.createdAt.toISOString(),
+    }));
+
     return {
-      tasks: [
-        {
-          id: 'task-teletalk-scraper',
-          title: 'Teletalk Alljobs Live Scraping',
-          titleBn: 'টেলিটক অলজবস লাইভ ক্রলিং ও সার্কুলার সংগ্রহ',
-          schedule: 'প্রতি ১ ঘন্টা পর পর',
-          status: 'ACTIVE',
-          lastRun: new Date().toISOString(),
-          successRate: 98,
-        },
-        {
-          id: 'task-gemini-parser',
-          title: 'Gemini AI Circular Parser',
-          titleBn: 'জেমিনি এআই সার্কুলার তথ্য বিশ্লেষণ',
-          schedule: 'অন-ডিমান্ড ও নতুন সার্কুলার আসার সাথে সাথে',
-          status: 'ACTIVE',
-          lastRun: new Date().toISOString(),
-          successRate: 100,
-        },
-        {
-          id: 'task-data-audit',
-          title: 'Daily Data Integrity Audit',
-          titleBn: 'দৈনিক ডাটাবেজ ইন্টিগ্রিটি ও অডিট চেক',
-          schedule: 'প্রতিদিন রাত ১২:০০ টায়',
-          status: 'ACTIVE',
-          lastRun: new Date().toISOString(),
-          successRate: 100,
-        },
-      ],
-      history: [
-        {
-          id: 'hist-1',
-          taskTitle: 'টেলিটক অলজবস লাইভ ক্রলিং',
-          executedAt: new Date().toISOString(),
-          status: 'SUCCESS',
-          details: 'সরকারি সার্কুলার যাচাই ও ইনজেশন সম্পন্ন',
-        },
-      ],
+      tasks,
+      history,
       overview: {
-        activeTriggers: 12,
-        scheduledJobs: 4,
-        dailySyncRate: 99.2,
-        lastSync: new Date().toISOString(),
+        activeTriggers: tasks.filter((t) => t.status === 'ACTIVE').length,
+        scheduledJobs: tasks.length,
+        successRate,
+        dailySyncRate: successRate,
+        lastSync,
       },
     };
   },
 
-  executeAutomationTask: async (taskId: string) => {
-    if (taskId === 'task-teletalk-scraper') {
-      const res = await scraperEngine.scrapeGovernmentJobs();
-      return {
-        success: true,
-        message: `টেলিটক ক্রলার সফলভাবে চলেছে: ${res.draftsCreated}টি নতুন ড্রাফট তৈরি হয়েছে।`,
-        data: res,
-      };
-    }
+  toggleAutomationTask: async (taskId: string, targetStatus: 'ACTIVE' | 'PAUSED') => {
+    if (!taskId) throw new AppError(status.BAD_REQUEST, 'taskId প্রয়োজন।');
+    const cfgRow = await prisma.jobFeedConfig.findUnique({ where: { slug: 'automation-tasks-config' } });
+    const prev = cfgRow?.rules && typeof cfgRow.rules === 'object' ? (cfgRow.rules as Record<string, any>) : {};
+    const nextRules = {
+      ...prev,
+      [taskId]: {
+        ...(prev[taskId] || {}),
+        status: targetStatus === 'PAUSED' ? 'PAUSED' : 'ACTIVE',
+      },
+    };
+
+    await prisma.jobFeedConfig.upsert({
+      where: { slug: 'automation-tasks-config' },
+      update: { rules: nextRules, isActive: true },
+      create: {
+        name: 'Automation Tasks Config',
+        slug: 'automation-tasks-config',
+        feedType: 'automation',
+        rules: nextRules,
+        isActive: true,
+      },
+    });
+    await recordAdminAudit('TOGGLE_AUTOMATION_TASK', 'AutomationTask', taskId, { targetStatus });
     return {
       success: true,
-      message: `টাস্ক ${taskId} সফলভাবে সম্পন্ন হয়েছে।`,
+      message: `টাস্ক ${taskId} স্ট্যাটাস ${targetStatus === 'ACTIVE' ? 'সক্রিয়' : 'স্থগিত'} করা হয়েছে।`,
+    };
+  },
+
+  executeAutomationTask: async (taskId: string) => {
+    const started = Date.now();
+    let itemsFound = 0;
+    let itemsAdded = 0;
+    let taskTitle = taskId;
+    let message = `টাস্ক ${taskId} সফলভাবে সম্পন্ন হয়েছে।`;
+
+    if (taskId === 'task-teletalk-scraper') {
+      taskTitle = 'টেলিটক অলজবস লাইভ ক্রলিং ও সার্কুলার সংগ্রহ';
+      const res = await scraperEngine.scrapeAllActiveSources();
+      itemsFound = res.foundCount || 0;
+      itemsAdded = res.newJobsAdded || 0;
+      message = `ক্রলার সম্পন্ন: ${itemsFound}টি যাচাই, ${itemsAdded}টি নতুন খসড়া যুক্ত হয়েছে।`;
+    } else if (taskId === 'task-gemini-parser') {
+      taskTitle = 'জেমিনি এআই সার্কুলার যাচাই ও বিশ্লেষণ';
+      const res = await adminService.runVerification();
+      itemsFound = res.report?.totalProcessed || 0;
+      itemsAdded = res.report?.verifiedCount || 0;
+      message = `ড্রাফট অডিট সম্পন্ন: ${itemsFound}টি যাচাই, ${itemsAdded}টি ভেরিফাইড।`;
+    } else if (taskId === 'task-data-audit') {
+      taskTitle = 'ডেডলাইন ও ডাটাবেজ অডিট সুইপ';
+      const now = new Date();
+      const [checked, expiredRes] = await Promise.all([
+        prisma.jobCircular.count({ where: { deletedAt: null, status: JobStatus.PUBLISHED } }),
+        prisma.jobCircular.updateMany({
+          where: { deletedAt: null, status: JobStatus.PUBLISHED, deadline: { lt: now } },
+          data: { status: JobStatus.EXPIRED },
+        }),
+      ]);
+      itemsFound = checked;
+      itemsAdded = expiredRes.count;
+      message = `অডিট সম্পন্ন: ${checked}টি সার্কুলার চেক, ${expiredRes.count}টি মেয়াদোত্তীর্ণ ক্লোজ করা হয়েছে।`;
+    }
+
+    const durationMs = Math.max(10, Date.now() - started);
+    const nowIso = new Date().toISOString();
+
+    await prisma.spiderRunRecord.create({
+      data: {
+        sourceId: taskId,
+        sourceName: taskTitle,
+        status: 'SUCCESS',
+        itemsFound,
+        itemsAdded,
+        durationMs,
+      },
+    });
+
+    const cfgRow = await prisma.jobFeedConfig.findUnique({ where: { slug: 'automation-tasks-config' } });
+    const prev = cfgRow?.rules && typeof cfgRow.rules === 'object' ? (cfgRow.rules as Record<string, any>) : {};
+    const nextRules = {
+      ...prev,
+      [taskId]: {
+        ...(prev[taskId] || {}),
+        lastRun: nowIso,
+      },
+    };
+    await prisma.jobFeedConfig.upsert({
+      where: { slug: 'automation-tasks-config' },
+      update: { rules: nextRules },
+      create: {
+        name: 'Automation Tasks Config',
+        slug: 'automation-tasks-config',
+        feedType: 'automation',
+        rules: nextRules,
+        isActive: true,
+      },
+    });
+
+    return {
+      success: true,
+      message,
+      data: { itemsFound, itemsAdded, durationMs },
     };
   },
 

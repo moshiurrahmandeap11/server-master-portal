@@ -474,6 +474,7 @@ export const jobService = {
     return {
       jobs: sortedJobs.map(formatJobItem),
       total,
+      queryNormalized: searchTerm.toLowerCase(),
       meta: {
         page,
         limit,

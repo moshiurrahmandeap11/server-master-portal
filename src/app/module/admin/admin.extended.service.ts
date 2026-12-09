@@ -632,46 +632,180 @@ export const adminExtendedService = {
   // 9. Deadlines, Monitoring & Circular Changes & Notification Deliveries
   getDeadlinesOverview: async () => {
     const now = new Date();
-    const soon = new Date(Date.now() + 5 * 86400000);
-    const [closingSoon, expiredPublished, rules] = await Promise.all([
+    const bstNow = new Date(now.getTime() + 6 * 60 * 60 * 1000);
+    const todayIso = bstNow.toISOString().split('T')[0];
+    const startOfToday = new Date(`${todayIso}T00:00:00.000+06:00`);
+    const endOfToday = new Date(`${todayIso}T23:59:59.999+06:00`);
+    const threeDaysLater = new Date(endOfToday.getTime() + 3 * 86400000);
+    const fiveDaysLater = new Date(now.getTime() + 5 * 86400000);
+
+    const [allCirculars, closingSoon, expiredPublished, rules] = await Promise.all([
       prisma.jobCircular.findMany({
-        where: { status: JobStatus.PUBLISHED, deadline: { gte: now, lte: soon } },
+        where: { deletedAt: null, status: { in: [JobStatus.PUBLISHED, JobStatus.EXPIRED] } },
+        include: { category: true },
+        orderBy: { deadline: 'asc' },
+        take: 200,
+      }),
+      prisma.jobCircular.findMany({
+        where: { deletedAt: null, status: JobStatus.PUBLISHED, deadline: { gte: now, lte: fiveDaysLater } },
         orderBy: { deadline: 'asc' },
         take: 50,
       }),
       prisma.jobCircular.findMany({
-        where: { status: JobStatus.PUBLISHED, deadline: { lt: now } },
+        where: { deletedAt: null, status: JobStatus.PUBLISHED, deadline: { lt: now } },
         orderBy: { deadline: 'desc' },
         take: 30,
       }),
       prisma.deadlineAlertRule.findMany({ orderBy: { createdAt: 'desc' } }),
     ]);
 
-    return { closingSoon, expiredPublished, rules };
+    const toBn = (v: number | string) => String(v).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[+d]);
+
+    let totalActiveJobs = 0;
+    let closingTodayCount = 0;
+    let closingSoonCount = 0;
+    let expiredCount = 0;
+
+    const jobs = allCirculars.map((j) => {
+      const dl = j.deadline ? new Date(j.deadline) : null;
+      const dlIso = dl ? dl.toISOString().split('T')[0] : 'নির্ধারিত নয়';
+      const isClosed = j.status === JobStatus.EXPIRED || (dl ? dl < startOfToday : false);
+      const isClosingToday = !isClosed && !!dl && dl >= startOfToday && dl <= endOfToday;
+      const isClosingSoon = !isClosed && !!dl && dl >= startOfToday && dl <= threeDaysLater;
+      const diffDays = dl ? Math.ceil((dl.getTime() - now.getTime()) / 86400000) : null;
+
+      if (isClosed) expiredCount += 1;
+      else totalActiveJobs += 1;
+      if (isClosingToday) closingTodayCount += 1;
+      else if (isClosingSoon) closingSoonCount += 1;
+
+      let evalStatus = 'ACTIVE';
+      let labelBn = diffDays !== null ? `${toBn(Math.max(1, diffDays))} দিন বাকি` : 'চলমান';
+      let badgeColor = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+
+      if (isClosed) {
+        evalStatus = 'EXPIRED';
+        labelBn = 'সময় শেষ';
+        badgeColor = 'bg-slate-100 text-slate-600 border-slate-200';
+      } else if (isClosingToday) {
+        evalStatus = 'CLOSING_TODAY';
+        labelBn = 'আজ শেষ';
+        badgeColor = 'bg-rose-50 text-rose-700 border-rose-200';
+      } else if (isClosingSoon) {
+        evalStatus = 'CLOSING_SOON';
+        labelBn = `${toBn(Math.max(1, diffDays || 1))} দিন বাকি`;
+        badgeColor = 'bg-amber-50 text-amber-700 border-amber-200';
+      }
+
+      return {
+        id: j.id,
+        slug: j.slug,
+        title: j.title,
+        organization: j.organization,
+        categoryLabel: j.category?.titleBn || 'সরকারি চাকরি',
+        deadlineOriginal: dlIso,
+        evaluation: {
+          isClosingToday,
+          isClosingSoon,
+          isClosed,
+          status: evalStatus,
+          labelBn,
+          badgeColor,
+        },
+      };
+    });
+
+    return {
+      jobs,
+      stats: {
+        totalActiveJobs,
+        closingToday: closingTodayCount,
+        closingSoon: closingSoonCount,
+        expired: expiredCount,
+      },
+      closingSoon,
+      expiredPublished,
+      rules,
+    };
   },
 
   runMonitoringSweep: async () => {
     const now = new Date();
-    const expiredResult = await prisma.jobCircular.updateMany({
-      where: { status: JobStatus.PUBLISHED, deadline: { lt: now } },
-      data: { status: JobStatus.EXPIRED },
-    });
-    const urgentCount = await prisma.jobCircular.count({
-      where: { status: JobStatus.PUBLISHED, deadline: { gte: now, lte: new Date(Date.now() + 2 * 86400000) } },
-    });
+    const bstNow = new Date(now.getTime() + 6 * 60 * 60 * 1000);
+    const todayIso = bstNow.toISOString().split('T')[0];
+    const startOfToday = new Date(`${todayIso}T00:00:00.000+06:00`);
+    const endOfToday = new Date(`${todayIso}T23:59:59.999+06:00`);
+    const threeDaysLater = new Date(endOfToday.getTime() + 3 * 86400000);
+
+    const [jobsChecked, expiredResult, closingTodayCount, closingSoonCount] = await Promise.all([
+      prisma.jobCircular.count({ where: { deletedAt: null, status: JobStatus.PUBLISHED } }),
+      prisma.jobCircular.updateMany({
+        where: { deletedAt: null, status: JobStatus.PUBLISHED, deadline: { lt: now } },
+        data: { status: JobStatus.EXPIRED },
+      }),
+      prisma.jobCircular.count({
+        where: { deletedAt: null, status: JobStatus.PUBLISHED, deadline: { gte: startOfToday, lte: endOfToday } },
+      }),
+      prisma.jobCircular.count({
+        where: { deletedAt: null, status: JobStatus.PUBLISHED, deadline: { gt: endOfToday, lte: threeDaysLater } },
+      }),
+    ]);
+
+    const alertsGenerated = closingTodayCount + closingSoonCount;
     await recordAdminAudit('RUN_DEADLINE_MONITORING', 'JobCircular', undefined, {
+      jobsChecked,
       expiredClosed: expiredResult.count,
-      urgentCount,
+      closingTodayCount,
+      closingSoonCount,
     });
+
+    const runRecord = {
+      jobsChecked,
+      expiredClosed: expiredResult.count,
+      closingTodayCount,
+      closingSoonCount,
+      alertsGenerated,
+      checkedAt: now.toISOString(),
+    };
+
     return {
       expiredClosed: expiredResult.count,
-      urgentAlertsDetected: urgentCount,
+      urgentAlertsDetected: alertsGenerated,
       checkedAt: now.toISOString(),
+      runRecord,
     };
   },
 
   getCircularChanges: async () => {
-    return await prisma.circularChangeProposal.findMany({ orderBy: { createdAt: 'desc' }, take: 100 });
+    const rows = await prisma.circularChangeProposal.findMany({ orderBy: { createdAt: 'desc' }, take: 100 });
+    const jobIds = Array.from(new Set(rows.map((r) => r.jobId).filter(Boolean)));
+    const jobsById = new Map<string, { title: string; organization: string }>();
+    if (jobIds.length > 0) {
+      const jobs = await prisma.jobCircular.findMany({
+        where: { id: { in: jobIds } },
+        select: { id: true, title: true, organization: true },
+      });
+      for (const j of jobs) jobsById.set(j.id, { title: j.title, organization: j.organization });
+    }
+    return rows.map((r) => {
+      const job = jobsById.get(r.jobId);
+      const rawStatus = String(r.status || 'pending').toLowerCase();
+      const mappedStatus =
+        rawStatus === 'pending' || rawStatus === 'pending_review'
+          ? 'PENDING_REVIEW'
+          : rawStatus === 'applied' || rawStatus === 'approved'
+          ? 'APPROVED'
+          : 'REJECTED';
+      return {
+        ...r,
+        status: mappedStatus,
+        changeType: r.field === 'deadline' ? 'DEADLINE_EXTENDED' : String(r.field || 'UPDATE').toUpperCase(),
+        jobTitle: job?.title || r.jobId,
+        organization: job?.organization || 'অজ্ঞাত প্রতিষ্ঠান',
+        evidenceSnippet: r.reason || 'অফিসিয়াল সার্কুলার সোর্স থেকে শনাক্তকৃত পরিবর্তন',
+        confidence: 0.92,
+      };
+    });
   },
 
   createCircularChange: async (data: any) => {
@@ -829,25 +963,108 @@ export const adminExtendedService = {
 
   // 11. Featured Jobs, Job Feeds, Job Matching & Publishing
   getFeaturedJobs: async () => {
-    const [placements, featuredCirculars] = await Promise.all([
-      prisma.featuredPlacement.findMany({ orderBy: { priority: 'asc' } }),
-      prisma.jobCircular.findMany({ where: { isFeatured: true }, orderBy: { updatedAt: 'desc' } }),
+    const [rawPlacements, featuredCirculars] = await Promise.all([
+      prisma.featuredPlacement.findMany({ orderBy: { priority: 'desc' } }),
+      prisma.jobCircular.findMany({
+        where: { isFeatured: true, deletedAt: null },
+        orderBy: { updatedAt: 'desc' },
+        select: { id: true, title: true, organization: true, deadline: true, createdAt: true },
+      }),
     ]);
-    return { placements, featuredCirculars };
+
+    const jobIds = Array.from(new Set(rawPlacements.map((p) => p.jobId).filter(Boolean)));
+    const jobsById = new Map<string, { id: string; title: string; organization: string; deadline: Date | null }>();
+    if (jobIds.length > 0) {
+      const jobs = await prisma.jobCircular.findMany({
+        where: { id: { in: jobIds } },
+        select: { id: true, title: true, organization: true, deadline: true },
+      });
+      for (const j of jobs) jobsById.set(j.id, j);
+    }
+
+    const now = new Date();
+    const mappedPlacements = rawPlacements.map((p) => {
+      const job = jobsById.get(p.jobId);
+      let statusLabel: 'ACTIVE' | 'SCHEDULED' | 'EXPIRED' = 'ACTIVE';
+      if (!p.isActive || (p.endsAt && p.endsAt < now)) {
+        statusLabel = 'EXPIRED';
+      } else if (p.startsAt && p.startsAt > now) {
+        statusLabel = 'SCHEDULED';
+      }
+      return {
+        ...p,
+        placement: p.slot || 'homepage',
+        startAt: p.startsAt ? p.startsAt.toISOString() : p.createdAt.toISOString(),
+        endAt: p.endsAt ? p.endsAt.toISOString() : '',
+        status: statusLabel,
+        job: job
+          ? {
+              id: job.id,
+              title: job.title,
+              organization: job.organization,
+              deadline: job.deadline ? job.deadline.toISOString().split('T')[0] : null,
+            }
+          : null,
+      };
+    });
+
+    const placedJobIds = new Set(rawPlacements.map((p) => p.jobId));
+    const legacyPlacements = featuredCirculars
+      .filter((j) => !placedJobIds.has(j.id))
+      .map((j) => ({
+        id: j.id,
+        jobId: j.id,
+        placement: 'homepage',
+        slot: 'homepage',
+        priority: 50,
+        startAt: j.createdAt.toISOString(),
+        endAt: j.deadline ? j.deadline.toISOString() : '',
+        status: 'ACTIVE',
+        isLegacy: true,
+        job: {
+          id: j.id,
+          title: j.title,
+          organization: j.organization,
+          deadline: j.deadline ? j.deadline.toISOString().split('T')[0] : null,
+        },
+      }));
+
+    return { placements: [...mappedPlacements, ...legacyPlacements], featuredCirculars };
   },
 
   upsertFeaturedPlacement: async (data: any) => {
     const jobId = String(data.jobId || '');
     if (!jobId) throw new AppError(status.BAD_REQUEST, 'jobId প্রয়োজন।');
     await prisma.jobCircular.update({ where: { id: jobId }, data: { isFeatured: true } }).catch(() => {});
-    return await prisma.featuredPlacement.create({
+    const created = await prisma.featuredPlacement.create({
       data: {
         jobId,
-        slot: data.slot || 'hero',
-        priority: Number(data.priority || 0),
+        slot: data.placement || data.slot || 'homepage',
+        priority: Number(data.priority || 50),
         isActive: data.isActive !== false,
+        startsAt: data.startAt ? new Date(data.startAt) : new Date(),
+        endsAt: data.endAt ? new Date(data.endAt) : null,
       },
     });
+    await recordAdminAudit('FEATURED_PLACEMENT_CREATED', 'FeaturedPlacement', created.id, { jobId });
+    return created;
+  },
+
+  updateFeaturedPlacement: async (id: string, data: any) => {
+    const existing = await prisma.featuredPlacement.findUnique({ where: { id } });
+    if (!existing) throw new AppError(status.NOT_FOUND, 'ফিচার্ড প্লেসমেন্ট পাওয়া যায়নি।');
+    const updated = await prisma.featuredPlacement.update({
+      where: { id },
+      data: {
+        ...(data.placement !== undefined || data.slot !== undefined ? { slot: data.placement || data.slot } : {}),
+        ...(data.priority !== undefined ? { priority: Number(data.priority) } : {}),
+        ...(data.isActive !== undefined ? { isActive: Boolean(data.isActive) } : {}),
+        ...(data.startAt !== undefined ? { startsAt: data.startAt ? new Date(data.startAt) : null } : {}),
+        ...(data.endAt !== undefined ? { endsAt: data.endAt ? new Date(data.endAt) : null } : {}),
+      },
+    });
+    await recordAdminAudit('FEATURED_PLACEMENT_UPDATED', 'FeaturedPlacement', id);
+    return updated;
   },
 
   deleteFeaturedPlacement: async (id: string) => {
@@ -858,23 +1075,124 @@ export const adminExtendedService = {
     } else {
       await prisma.jobCircular.update({ where: { id }, data: { isFeatured: false } }).catch(() => {});
     }
+    await recordAdminAudit('FEATURED_PLACEMENT_DELETED', 'FeaturedPlacement', id);
     return { success: true };
   },
 
   getJobFeeds: async () => {
-    const configs = await prisma.jobFeedConfig.findMany({ orderBy: { orderIndex: 'asc' } });
-    if (configs.length > 0) return configs;
-    return [
-      { id: 'feed-closing', name: 'Closing Soon', slug: 'closing-soon', feedType: 'closing-soon', isActive: true },
-      { id: 'feed-today', name: "Today's Jobs", slug: 'todays-jobs', feedType: 'todays-jobs', isActive: true },
-      { id: 'feed-featured', name: 'Featured Jobs', slug: 'featured-jobs', feedType: 'featured-jobs', isActive: true },
-    ];
+    const now = new Date();
+    const bstOffsetMs = 6 * 60 * 60 * 1000;
+    const bstNow = new Date(now.getTime() + bstOffsetMs);
+    const todayIso = bstNow.toISOString().split('T')[0];
+    const startOfTodayUtc = new Date(`${todayIso}T00:00:00.000+06:00`);
+    const last7DaysUtc = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const last30DaysUtc = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const next3DaysUtc = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
+
+    const [
+      configs,
+      globalRow,
+      totalEligibleJobs,
+      jobsToday,
+      jobsLast7Days,
+      jobsLast30Days,
+      closingSoonCount,
+      missingTimestampCount,
+      placements,
+      featuredJobsCount,
+    ] = await Promise.all([
+      prisma.jobFeedConfig.findMany({
+        where: { slug: { not: 'global-feed-config' } },
+        orderBy: { orderIndex: 'asc' },
+      }),
+      prisma.jobFeedConfig.findUnique({ where: { slug: 'global-feed-config' } }),
+      prisma.jobCircular.count({ where: { status: JobStatus.PUBLISHED, deletedAt: null } }),
+      prisma.jobCircular.count({ where: { status: JobStatus.PUBLISHED, deletedAt: null, createdAt: { gte: startOfTodayUtc } } }),
+      prisma.jobCircular.count({ where: { status: JobStatus.PUBLISHED, deletedAt: null, createdAt: { gte: last7DaysUtc } } }),
+      prisma.jobCircular.count({ where: { status: JobStatus.PUBLISHED, deletedAt: null, createdAt: { gte: last30DaysUtc } } }),
+      prisma.jobCircular.count({
+        where: { status: JobStatus.PUBLISHED, deletedAt: null, deadline: { gte: now, lte: next3DaysUtc } },
+      }),
+      prisma.jobCircular.count({
+        where: { status: JobStatus.PUBLISHED, deletedAt: null, deadline: null },
+      }),
+      prisma.featuredPlacement.findMany(),
+      prisma.jobCircular.count({ where: { status: JobStatus.PUBLISHED, deletedAt: null, isFeatured: true } }),
+    ]);
+
+    const activeFeaturedCount = Math.max(
+      featuredJobsCount,
+      placements.filter((p) => p.isActive && (!p.endsAt || p.endsAt >= now) && (!p.startsAt || p.startsAt <= now)).length
+    );
+    const scheduledFeaturedCount = placements.filter((p) => p.isActive && p.startsAt && p.startsAt > now).length;
+    const expiredFeaturedCount = placements.filter((p) => !p.isActive || (p.endsAt && p.endsAt < now)).length;
+
+    const toBnDigits = (s: string) => s.replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[+d]);
+    const defaultGlobalConfig = {
+      sections: {
+        latest: { key: 'latest', enabled: true, title_bn: 'সর্বশেষ চাকরি', title_en: 'Latest Jobs', item_limit: 6, display_order: 1 },
+        today: { key: 'today', enabled: true, title_bn: 'আজকের চাকরি', title_en: "Today's Jobs", item_limit: 6, display_order: 2 },
+        featured: { key: 'featured', enabled: true, title_bn: 'ফিচার্ড চাকরি', title_en: 'Featured Jobs', item_limit: 6, display_order: 3 },
+        closing_soon: { key: 'closing_soon', enabled: true, title_bn: 'জরুরি ডেডলাইন', title_en: 'Closing Soon', item_limit: 6, display_order: 4 },
+      },
+      newJobBadgeDurationDays: 3,
+      closingSoonThresholdDays: 3,
+      revalidationIntervalSeconds: 60,
+      updatedAt: now.toISOString(),
+    };
+
+    const storedRules = globalRow?.rules && typeof globalRow.rules === 'object' ? (globalRow.rules as any) : null;
+    const config = storedRules?.sections ? storedRules : defaultGlobalConfig;
+
+    const feeds = configs.length > 0
+      ? configs
+      : [
+          { id: 'feed-closing', name: 'Closing Soon', slug: 'closing-soon', feedType: 'closing-soon', isActive: true },
+          { id: 'feed-today', name: "Today's Jobs", slug: 'todays-jobs', feedType: 'todays-jobs', isActive: true },
+          { id: 'feed-featured', name: 'Featured Jobs', slug: 'featured-jobs', feedType: 'featured-jobs', isActive: true },
+        ];
+
+    const metrics = {
+      totalEligibleJobs,
+      jobsToday,
+      jobsLast7Days,
+      jobsLast30Days,
+      activeFeaturedCount,
+      scheduledFeaturedCount,
+      expiredFeaturedCount,
+      closingSoonCount,
+      missingTimestampCount,
+      todayDateBn: toBnDigits(todayIso),
+      todayDateIso: todayIso,
+    };
+
+    return { feeds, metrics, config };
   },
 
   upsertJobFeed: async (data: any, id?: string) => {
+    if (data && data.sections && typeof data.sections === 'object') {
+      const updatedConfig = {
+        ...data,
+        updatedAt: new Date().toISOString(),
+      };
+      await prisma.jobFeedConfig.upsert({
+        where: { slug: 'global-feed-config' },
+        update: { rules: updatedConfig, isActive: true },
+        create: {
+          name: 'Global Feed Config',
+          slug: 'global-feed-config',
+          feedType: 'global',
+          rules: updatedConfig,
+          isActive: true,
+        },
+      });
+      await recordAdminAudit('FEED_CONFIG_UPDATED', 'JobFeedConfig', 'global-feed-config');
+      return { config: updatedConfig };
+    }
+
     const slug = data.slug || String(data.name || 'feed').toLowerCase().replace(/[^a-z0-9-]+/g, '-');
     if (id) {
-      return await prisma.jobFeedConfig.update({
+      const updated = await prisma.jobFeedConfig.update({
         where: { id },
         data: {
           ...(data.name !== undefined ? { name: data.name } : {}),
@@ -884,8 +1202,10 @@ export const adminExtendedService = {
           ...(data.isActive !== undefined ? { isActive: Boolean(data.isActive) } : {}),
         },
       });
+      await recordAdminAudit('FEED_CONFIG_UPDATED', 'JobFeedConfig', updated.id);
+      return { feed: updated };
     }
-    return await prisma.jobFeedConfig.create({
+    const created = await prisma.jobFeedConfig.create({
       data: {
         name: data.name || slug,
         slug,
@@ -895,16 +1215,50 @@ export const adminExtendedService = {
         isActive: data.isActive !== false,
       },
     });
+    await recordAdminAudit('FEED_CONFIG_CREATED', 'JobFeedConfig', created.id);
+    return { feed: created };
+  },
+
+  rebuildJobFeeds: async () => {
+    await recordAdminAudit('FEED_CACHE_REVALIDATED', 'JobFeedConfig', 'global-feed-config');
+    return { success: true };
   },
 
   getMatchingConfig: async () => {
     let cfg = await prisma.matchingConfig.findUnique({ where: { id: 'global' } });
     if (!cfg) cfg = await prisma.matchingConfig.create({ data: { id: 'global' } });
-    const [candidatesCount, candidatesWithEdu, jobsCount] = await Promise.all([
+    const [candidatesCount, candidatesWithEdu, jobsCount, extendedRow] = await Promise.all([
       prisma.candidate.count({ where: { role: { not: UserRole.ADMIN } } }),
       prisma.candidate.count({ where: { role: { not: UserRole.ADMIN }, educations: { some: {} } } }),
       prisma.jobCircular.count({ where: { status: JobStatus.PUBLISHED, deletedAt: null } }),
+      prisma.jobFeedConfig.findUnique({ where: { slug: 'global-matching-config' } }),
     ]);
+
+    const stored = extendedRow?.rules && typeof extendedRow.rules === 'object' ? (extendedRow.rules as any) : {};
+    const defaultWeights = {
+      education: 25,
+      skills: 25,
+      experience: 15,
+      category: 10,
+      location: 10,
+      employmentType: 5,
+      organizationType: 5,
+      salary: 5,
+    };
+
+    const mergedConfig = {
+      ...cfg,
+      version: stored.version || '1.0.0',
+      weights: stored.weights || defaultWeights,
+      minScoreToRecommend: stored.minScoreToRecommend ?? cfg.minScore ?? 40,
+      excellentThreshold: stored.excellentThreshold ?? 90,
+      strongThreshold: stored.strongThreshold ?? 75,
+      goodThreshold: stored.goodThreshold ?? 60,
+      partialThreshold: stored.partialThreshold ?? 40,
+      allowOverqualification: stored.allowOverqualification ?? true,
+      quotaAgeRelaxationYears: stored.quotaAgeRelaxationYears ?? 2,
+    };
+
     const health = {
       candidatesIndexed: candidatesCount,
       jobsIndexed: jobsCount,
@@ -915,7 +1269,7 @@ export const adminExtendedService = {
       candidatesWithCompleteProfilesCount: candidatesWithEdu,
       status: 'healthy',
     };
-    return { config: cfg, health, data: health };
+    return { config: mergedConfig, health, data: health };
   },
 
   updateMatchingConfig: async (data: any) => {
@@ -923,21 +1277,107 @@ export const adminExtendedService = {
     for (const k of ['educationWeight', 'skillsWeight', 'districtWeight', 'ageWeight', 'minScore']) {
       if (data[k] !== undefined) allowed[k] = Number(data[k]);
     }
+    if (data.weights && typeof data.weights === 'object') {
+      if (data.weights.education !== undefined) allowed.educationWeight = Number(data.weights.education);
+      if (data.weights.skills !== undefined) allowed.skillsWeight = Number(data.weights.skills);
+      if (data.weights.location !== undefined) allowed.districtWeight = Number(data.weights.location);
+    }
+    if (data.minScoreToRecommend !== undefined) {
+      allowed.minScore = Number(data.minScoreToRecommend);
+    }
     if (data.enableAiFallback !== undefined) allowed.enableAiFallback = Boolean(data.enableAiFallback);
-    return await prisma.matchingConfig.upsert({
+
+    const updatedBase = await prisma.matchingConfig.upsert({
       where: { id: 'global' },
       update: allowed,
       create: { id: 'global', ...allowed },
     });
+
+    const existingExt = await prisma.jobFeedConfig.findUnique({ where: { slug: 'global-matching-config' } });
+    const prevRules = existingExt?.rules && typeof existingExt.rules === 'object' ? (existingExt.rules as any) : {};
+    const nextRules = {
+      ...prevRules,
+      ...(data.weights ? { weights: data.weights } : {}),
+      ...(data.minScoreToRecommend !== undefined ? { minScoreToRecommend: Number(data.minScoreToRecommend) } : {}),
+      ...(data.excellentThreshold !== undefined ? { excellentThreshold: Number(data.excellentThreshold) } : {}),
+      ...(data.strongThreshold !== undefined ? { strongThreshold: Number(data.strongThreshold) } : {}),
+      ...(data.goodThreshold !== undefined ? { goodThreshold: Number(data.goodThreshold) } : {}),
+      ...(data.partialThreshold !== undefined ? { partialThreshold: Number(data.partialThreshold) } : {}),
+      ...(data.allowOverqualification !== undefined ? { allowOverqualification: Boolean(data.allowOverqualification) } : {}),
+      ...(data.quotaAgeRelaxationYears !== undefined ? { quotaAgeRelaxationYears: Number(data.quotaAgeRelaxationYears) } : {}),
+    };
+
+    await prisma.jobFeedConfig.upsert({
+      where: { slug: 'global-matching-config' },
+      update: { rules: nextRules, isActive: true },
+      create: {
+        name: 'Global Matching Config',
+        slug: 'global-matching-config',
+        feedType: 'matching',
+        rules: nextRules,
+        isActive: true,
+      },
+    });
+    await recordAdminAudit('MATCHING_CONFIG_UPDATED', 'MatchingConfig', 'global');
+
+    return {
+      ...updatedBase,
+      ...nextRules,
+    };
   },
 
   getPublishingData: async () => {
-    const [queue, redirects, settings] = await Promise.all([
+    const now = new Date();
+    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfWeek = new Date(now.getTime() - 7 * 86400000);
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+
+    const [
+      queue,
+      redirectsRaw,
+      settings,
+      totalPublished,
+      totalExpired,
+      totalArchived,
+      publishedToday,
+      publishedThisWeek,
+      publishedThisMonth,
+    ] = await Promise.all([
       prisma.publishingQueueItem.findMany({ orderBy: { createdAt: 'desc' }, take: 50 }),
       prisma.redirectRule.findMany({ orderBy: { createdAt: 'desc' }, take: 100 }),
       adminService.getPlatformSettings(),
+      prisma.jobCircular.count({ where: { deletedAt: null, status: 'PUBLISHED', deadline: { gte: now } } }),
+      prisma.jobCircular.count({ where: { deletedAt: null, OR: [{ status: 'EXPIRED' }, { status: 'PUBLISHED', deadline: { lt: now } }] } }),
+      prisma.jobCircular.count({ where: { deletedAt: null, status: 'ARCHIVED' } }),
+      prisma.jobCircular.count({ where: { deletedAt: null, status: 'PUBLISHED', createdAt: { gte: startOfDay } } }),
+      prisma.jobCircular.count({ where: { deletedAt: null, status: 'PUBLISHED', createdAt: { gte: startOfWeek } } }),
+      prisma.jobCircular.count({ where: { deletedAt: null, status: 'PUBLISHED', createdAt: { gte: startOfMonth } } }),
     ]);
-    return { queue, redirects, seo: settings.seoDefaults || {} };
+
+    const totalScheduled = queue.filter((q) => String(q.status).toLowerCase() === 'scheduled').length;
+    const totalPendingQueue = queue.filter((q) => ['scheduled', 'pending'].includes(String(q.status).toLowerCase())).length;
+    const failedQueue = queue.filter((q) => String(q.status).toLowerCase() === 'failed').length;
+    const successRatePercentage = queue.length > 0 ? Math.round(((queue.length - failedQueue) / queue.length) * 100) : 100;
+
+    const redirects = redirectsRaw.map((r) => ({
+      ...r,
+      sourcePath: r.fromPath,
+      targetPath: r.toPath,
+    }));
+
+    const analytics = {
+      totalPublished,
+      totalScheduled,
+      totalPendingQueue,
+      totalExpired,
+      totalArchived,
+      successRatePercentage,
+      publishedToday,
+      publishedThisWeek,
+      publishedThisMonth,
+    };
+
+    return { queue, redirects, seo: settings.seoDefaults || {}, analytics };
   },
 
   addExpense: async (data: any) => {

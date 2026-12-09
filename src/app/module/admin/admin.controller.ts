@@ -42,6 +42,11 @@ export const adminController = {
     return res.status(200).json({
       success: true,
       candidate: result,
+      documents: result.documents || [],
+      applications: result.applications || [],
+      savedJobs: result.savedJobs || [],
+      notifications: result.notifications || [],
+      transactions: result.transactions || [],
       data: result,
     });
   }),
@@ -758,10 +763,8 @@ export const adminController = {
 
   patchAutomationTasks: catchAsync(async (req: Request, res: Response) => {
     const { taskId, targetStatus } = req.body;
-    return res.status(200).json({
-      success: true,
-      message: `টাস্ক ${taskId} স্ট্যাটাস ${targetStatus} করা হয়েছে।`,
-    });
+    const result = await adminService.toggleAutomationTask(taskId, targetStatus);
+    return res.status(200).json(result);
   }),
 
   handleDraftAction: catchAsync(async (req: Request, res: Response) => {
