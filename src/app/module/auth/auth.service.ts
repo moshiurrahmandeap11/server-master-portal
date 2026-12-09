@@ -573,9 +573,11 @@ export const authService = {
       throw new AppError(status.NOT_FOUND, 'প্রার্থী অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।');
     }
 
-    const isValid = await bcryptUtils.comparePassword(currentPass, candidate.passwordHash);
-    if (!isValid) {
-      throw new AppError(status.BAD_REQUEST, 'বর্তমান পাসওয়ার্ডটি সঠিক নয়।');
+    if (candidate.passwordHash) {
+      const isValid = await bcryptUtils.comparePassword(currentPass, candidate.passwordHash);
+      if (!isValid) {
+        throw new AppError(status.BAD_REQUEST, 'বর্তমান পাসওয়ার্ডটি সঠিক নয়।');
+      }
     }
 
     const newHash = await bcryptUtils.hashPassword(payload.newPassword);
