@@ -162,6 +162,9 @@ export const candidateService = {
         updateData[col] = payload[col];
       }
     }
+    if (payload.photoUrl === '' || payload.photoUrl === null) {
+      updateData.avatarUrl = '';
+    }
 
     const incomingEdu = payload.education !== undefined ? payload.education : payload.educations;
 
@@ -623,6 +626,11 @@ export const candidateService = {
     };
 
     const nowMs = Date.now();
+    const savedRows = await prisma.savedJob.findMany({
+      where: { candidateId },
+      select: { jobId: true },
+    });
+    const savedSet = new Set(savedRows.map((s) => s.jobId));
     const candidateDob = (candidate as any).dob || (candidate as any).dateOfBirth;
     const scoredJobs = jobs
       .map((job: any) => {
@@ -851,7 +859,7 @@ export const candidateService = {
         return {
           ...flatJob,
           job: flatJob,
-          isSaved: false,
+          isSaved: savedSet.has(job.id),
           recommendationBadgeBn: displayBandBn,
           match: {
             jobId: job.id,
