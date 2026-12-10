@@ -55,7 +55,7 @@ export const formatJobItem = (j: any) => {
     circularPdfUrl: j.officialPdfUrl || (j.sourceUrl && /\.pdf(\?|$)/i.test(j.sourceUrl) ? j.sourceUrl : ''),
     circularImage: j.circularImage || j.bannerUrl || instrObj.circularImage || (/\.(png|jpe?g|webp)(\?|$)/i.test(String(j.officialPdfUrl || '')) ? j.officialPdfUrl : ''),
     officialLink: j.sourceUrl || j.officialLink || j.organizationRel?.websiteUrl || '',
-    logo: j.logo || instrObj.logo || j.bannerUrl || '',
+    logo: j.logo || instrObj.logo || j.organizationRel?.logoUrl || j.organizationRel?.logo || j.bannerUrl || '',
     seoTitle: j.seoTitle || instrObj.seoTitle || '',
     seoDescription: j.seoDescription || instrObj.seoDescription || '',
     seoKeywords: Array.isArray(j.seoKeywords)
@@ -935,13 +935,31 @@ export const jobService = {
       throw new AppError(status.NOT_FOUND, 'চাকরির সার্কুলার খুঁজে পাওয়া যায়নি।');
     }
 
+    // Fallback: match Organization by organizationId, name, or nameBn
+    let enrichedJob: any = job;
+    if (enrichedJob.organizationId || enrichedJob.organization) {
+      const orgOr: any[] = [];
+      if (enrichedJob.organizationId) orgOr.push({ id: enrichedJob.organizationId });
+      if (enrichedJob.organization) {
+        orgOr.push({ name: enrichedJob.organization });
+        orgOr.push({ nameBn: enrichedJob.organization });
+      }
+      const matchedOrg = await prisma.organization.findFirst({
+        where: { OR: orgOr },
+        select: { logoUrl: true, websiteUrl: true },
+      });
+      if (matchedOrg) {
+        enrichedJob = { ...enrichedJob, organizationRel: matchedOrg };
+      }
+    }
+
     // Increment view count asynchronously
     prisma.jobCircular.update({
       where: { id: job.id },
       data: { viewsCount: { increment: 1 } },
     }).catch(() => {});
 
-    return formatJobItem(job);
+    return formatJobItem(enrichedJob);
   },
 
   getCategories: async () => {
