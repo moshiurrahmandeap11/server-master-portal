@@ -8,6 +8,7 @@ import { env } from '../../config/env';
 import { catchAsync } from '../../shared/catchAsync';
 import { sendResponse } from '../../shared/sendResponse';
 import { jobService } from './job.service';
+import { getR2ObjectBuffer } from '../../utils/r2Storage';
 
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 const MEDIA_FETCH_TIMEOUT_MS = 15000;
@@ -325,17 +326,28 @@ export const jobController = {
         return res.status(403).json({ success: false, message: 'অননুমোদিত মিডিয়া পাথ।' });
       }
       const stat = await fs.promises.stat(resolvedPath).catch(() => null);
-      if (!stat || !stat.isFile()) {
+      if (stat && stat.isFile()) {
+        if (stat.size > MAX_MEDIA_BYTES) {
+          return res.status(413).json({ success: false, message: 'ফাইলের আকার নির্ধারিত সীমার চেয়ে বড়।' });
+        }
+        const buffer = await fs.promises.readFile(resolvedPath);
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        return res.status(200).send(buffer);
+      }
+
+      const r2Buf = await getR2ObjectBuffer(`${matchedSubdir}/${filename}`);
+      if (!r2Buf) {
         return res.status(404).json({ success: false, message: 'ফাইল পাওয়া যায়নি।' });
       }
-      if (stat.size > MAX_MEDIA_BYTES) {
+      if (r2Buf.length > MAX_MEDIA_BYTES) {
         return res.status(413).json({ success: false, message: 'ফাইলের আকার নির্ধারিত সীমার চেয়ে বড়।' });
       }
-      const buffer = await fs.promises.readFile(resolvedPath);
       res.setHeader('Content-Type', 'application/octet-stream');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'public, max-age=3600');
-      return res.status(200).send(buffer);
+      return res.status(200).send(r2Buf);
     }
 
     if (/^https?:\/\//i.test(target)) {

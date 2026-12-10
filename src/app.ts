@@ -12,7 +12,7 @@ import { checkAuth } from './app/middleware/checkAuth';
 import { catchAsync } from './app/shared/catchAsync';
 import { prisma } from './app/lib/prisma';
 import { UserRole } from './generated/prisma';
-import { getSignedR2DownloadUrl } from './app/utils/r2Storage';
+import { getSignedR2DownloadUrl, getR2PublicUrl } from './app/utils/r2Storage';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -104,9 +104,16 @@ const serveProtectedApplicantCopy = catchAsync(async (req: Request, res: Respons
     }
   }
   const filePath = path.join(uploadsDir, 'applicant-copies', safeFile);
-  return res.sendFile(filePath, (err) => {
-    if (err && !res.headersSent) res.status(404).json({ success: false, message: 'ফাইল পাওয়া যায়নি।' });
-  });
+  if (fs.existsSync(filePath)) {
+    return res.sendFile(filePath, (err) => {
+      if (err && !res.headersSent) res.status(404).json({ success: false, message: 'ফাইল পাওয়া যায়নি।' });
+    });
+  }
+  const signedUrl = await getSignedR2DownloadUrl(`applicant-copies/${safeFile}`, 300);
+  if (signedUrl) {
+    return res.redirect(302, signedUrl);
+  }
+  return res.status(404).json({ success: false, message: 'ফাইল পাওয়া যায়নি।' });
 });
 
 app.get('/uploads/candidate-documents/:filename', checkAuth(), serveProtectedCandidateDoc);
@@ -114,9 +121,25 @@ app.get('/api/uploads/candidate-documents/:filename', checkAuth(), serveProtecte
 app.get('/uploads/applicant-copies/:filename', checkAuth(), serveProtectedApplicantCopy);
 app.get('/api/uploads/applicant-copies/:filename', checkAuth(), serveProtectedApplicantCopy);
 
-// Public CMS/marketing media uploads only
+// Public CMS/marketing media uploads (local disk first, then Cloudflare R2 redirect fallback)
+const redirectMediaToR2 = catchAsync(async (req: Request, res: Response) => {
+  const safeFile = path.basename(req.params.filename || '');
+  if (!safeFile) return res.status(404).json({ success: false, message: 'ফাইল পাওয়া যায়নি।' });
+  const publicUrl = getR2PublicUrl(`media/${safeFile}`);
+  if (publicUrl) {
+    return res.redirect(302, publicUrl);
+  }
+  const signedUrl = await getSignedR2DownloadUrl(`media/${safeFile}`, 300);
+  if (signedUrl) {
+    return res.redirect(302, signedUrl);
+  }
+  return res.status(404).json({ success: false, message: 'ফাইল পাওয়া যায়নি।' });
+});
+
 app.use('/uploads/media', express.static(path.join(uploadsDir, 'media')));
 app.use('/api/uploads/media', express.static(path.join(uploadsDir, 'media')));
+app.get('/uploads/media/:filename', redirectMediaToR2);
+app.get('/api/uploads/media/:filename', redirectMediaToR2);
 
 // Health check endpoint
 app.get('/health', (_req: Request, res: Response) => {

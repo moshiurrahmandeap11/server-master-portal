@@ -6,6 +6,7 @@ import { env } from '../../config/env';
 import { checkAuth, optionalAuth } from '../../middleware/checkAuth';
 import { catchAsync } from '../../shared/catchAsync';
 import { JobStatus, UserRole } from '../../../generated/prisma';
+import { getR2ObjectBuffer } from '../../utils/r2Storage';
 
 const router = Router();
 
@@ -164,11 +165,17 @@ router.get(
     }
 
     const targetPath = path.join(env.CHAKRI_UPLOAD_DIR, folder, filename);
-    if (!fs.existsSync(targetPath)) {
-      return res.status(404).json({ success: false, message: 'ফাইল পাওয়া যায়নি।' });
+    if (fs.existsSync(targetPath)) {
+      return res.download(targetPath, filename);
     }
 
-    return res.download(targetPath, filename);
+    const r2Buf = await getR2ObjectBuffer(`${folder}/${filename}`);
+    if (!r2Buf) {
+      return res.status(404).json({ success: false, message: 'ফাইল পাওয়া যায়নি।' });
+    }
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(filename)}"`);
+    res.setHeader('Content-Type', 'application/octet-stream');
+    return res.status(200).send(r2Buf);
   })
 );
 

@@ -6,12 +6,18 @@ import { geminiUtils } from '../../utils/gemini';
 import { scraperEngine } from '../../utils/scraper';
 import { adminService, recordAdminAudit } from './admin.service';
 import { adminExtendedService } from './admin.extended.service';
+import { uploadAndRemoveLocalIfR2 } from '../../utils/r2Storage';
 
 export const adminExtendedController = {
   uploadApplicantCopy: catchAsync(async (req: Request, res: Response) => {
     if (!req.file) {
       return res.status(400).json({ success: false, message: 'কোনো ফাইল পাওয়া যায়নি।' });
     }
+    await uploadAndRemoveLocalIfR2(
+      req.file.path,
+      `applicant-copies/${req.file.filename}`,
+      req.file.mimetype || 'application/pdf',
+    );
     const fileUrl = `/api/uploads/applicant-copies/${req.file.filename}`;
     const applicationId = (req.body?.applicationId || req.body?.appId) as string | undefined;
     const isAdmit = req.body?.kind === 'admit' || req.body?.docType === 'admit_card';

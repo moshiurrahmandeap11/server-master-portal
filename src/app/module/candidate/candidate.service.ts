@@ -6,6 +6,7 @@ import { prisma } from '../../lib/prisma';
 import { env } from '../../config/env';
 import { DocumentType } from '../../../generated/prisma';
 import { geminiUtils } from '../../utils/gemini';
+import { uploadBufferToR2IfConfigured } from '../../utils/r2Storage';
 import AppError from '../../errorHelpers/AppError';
 import { IUpdateCandidateProfilePayload, IEducationPayload, IDocumentPayload } from './candidate.interface';
 
@@ -1113,14 +1114,21 @@ export const candidateService = {
     // 1. Parse using Gemini Multimodal OCR
     const parsed = await geminiUtils.parseResumeFromPdfBuffer(fileBuffer);
 
-    // 2. Save original resume in document vault
+    // 2. Save original resume in document vault (R2 first, fallback to local disk if R2 unavailable)
     let savedDocUrl: string | undefined;
     try {
-      const uploadDir = env.CHAKRI_UPLOAD_DIR;
       const docFilename = `${candidateId}_resume_${Date.now()}.pdf`;
-      const docPath = path.join(uploadDir, 'candidate-documents', docFilename);
-      fs.mkdirSync(path.dirname(docPath), { recursive: true });
-      fs.writeFileSync(docPath, fileBuffer);
+      const r2Url = await uploadBufferToR2IfConfigured(
+        fileBuffer,
+        `candidate-documents/${docFilename}`,
+        'application/pdf',
+      );
+      if (!r2Url) {
+        const uploadDir = env.CHAKRI_UPLOAD_DIR;
+        const docPath = path.join(uploadDir, 'candidate-documents', docFilename);
+        fs.mkdirSync(path.dirname(docPath), { recursive: true });
+        fs.writeFileSync(docPath, fileBuffer);
+      }
 
       savedDocUrl = `/api/uploads/candidate-documents/${docFilename}`;
       await prisma.candidateDocument.create({

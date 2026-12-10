@@ -10,6 +10,11 @@ import { geminiUtils } from '../../utils/gemini';
 import { dispatchExternalNotification } from '../../utils/notificationGateway';
 import { JobStatus, TransactionStatus, TransactionType, UserRole, UserStatus } from '../../../generated/prisma';
 import { adminService, recordAdminAudit } from './admin.service';
+import {
+  uploadAndRemoveLocalIfR2,
+  deleteFileFromR2IfConfigured,
+  extractR2KeyFromUrl,
+} from '../../utils/r2Storage';
 
 export const adminExtendedService = {
   // 1. Real Analytics / Automation / Governance / Operations Overviews
@@ -610,8 +615,19 @@ export const adminExtendedService = {
   // 5. Media Create / Update / Delete
   createMedia: async (file: Express.Multer.File | undefined, body: any) => {
     const filename = file?.filename || body.filename || `media-${Date.now()}`;
-    const fileUrl = file ? `/api/uploads/media/${file.filename}` : String(body.fileUrl || '');
+    let fileUrl = file ? `/api/uploads/media/${file.filename}` : String(body.fileUrl || '');
     if (!fileUrl) throw new AppError(status.BAD_REQUEST, 'ফাইল অথবা ফাইল ইউআরএল প্রদান করুন।');
+
+    if (file?.path) {
+      const r2Url = await uploadAndRemoveLocalIfR2(
+        file.path,
+        `media/${file.filename}`,
+        file.mimetype || 'application/octet-stream',
+      );
+      if (r2Url) {
+        fileUrl = r2Url;
+      }
+    }
 
     const created = await prisma.mediaItem.create({
       data: {
@@ -640,9 +656,15 @@ export const adminExtendedService = {
 
   deleteMediaWithFile: async (id: string) => {
     const item = await prisma.mediaItem.findUnique({ where: { id } });
-    if (item?.fileUrl?.includes('/uploads/media/')) {
-      const diskPath = path.join(env.CHAKRI_UPLOAD_DIR, 'media', path.basename(item.fileUrl));
-      if (fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+    if (item?.fileUrl) {
+      if (item.fileUrl.includes('/uploads/media/')) {
+        const diskPath = path.join(env.CHAKRI_UPLOAD_DIR, 'media', path.basename(item.fileUrl));
+        if (fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+      }
+      const r2Key = extractR2KeyFromUrl(item.fileUrl);
+      if (r2Key) {
+        await deleteFileFromR2IfConfigured(r2Key);
+      }
     }
     await prisma.mediaItem.delete({ where: { id } });
     await recordAdminAudit('DELETE_MEDIA', 'MediaItem', id);

@@ -6,7 +6,7 @@ import { prisma } from '../../lib/prisma';
 import { env } from '../../config/env';
 import { DocumentType } from '../../../generated/prisma';
 import { processCandidateImage } from '../../utils/imageProcessor';
-import { uploadFileToR2IfConfigured } from '../../utils/r2Storage';
+import { uploadAndRemoveLocalIfR2, deleteFileFromR2IfConfigured } from '../../utils/r2Storage';
 
 const fieldMap: Record<string, string> = {
   photo: 'photoUrl',
@@ -76,8 +76,8 @@ export const documentController = {
       console.warn('[documentController] Sharp image processing skipped:', imgErr?.message);
     }
 
-    // Optional Cloudflare R2 private backup if configured; always expose via authenticated route
-    await uploadFileToR2IfConfigured(
+    // Cloudflare R2 primary storage (removes local temp file once uploaded); expose via authenticated route
+    await uploadAndRemoveLocalIfR2(
       finalFilePath,
       `candidate-documents/${finalFileName}`,
       finalMimeType,
@@ -109,8 +109,10 @@ export const documentController = {
       });
       if (existing) {
         if (existing.fileUrl) {
-          const oldPath = path.join(env.CHAKRI_UPLOAD_DIR, 'candidate-documents', path.basename(existing.fileUrl));
+          const oldName = path.basename(existing.fileUrl.split('?')[0]);
+          const oldPath = path.join(env.CHAKRI_UPLOAD_DIR, 'candidate-documents', oldName);
           if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+          await deleteFileFromR2IfConfigured(`candidate-documents/${oldName}`);
         }
         docRecord = await prisma.candidateDocument.update({
           where: { id: existing.id },
@@ -248,10 +250,12 @@ export const documentController = {
 
     if (doc) {
       if (doc.fileUrl) {
-        const diskPath = path.join(env.CHAKRI_UPLOAD_DIR, 'candidate-documents', path.basename(doc.fileUrl));
+        const docName = path.basename(doc.fileUrl.split('?')[0]);
+        const diskPath = path.join(env.CHAKRI_UPLOAD_DIR, 'candidate-documents', docName);
         if (fs.existsSync(diskPath)) {
           fs.unlinkSync(diskPath);
         }
+        await deleteFileFromR2IfConfigured(`candidate-documents/${docName}`);
       }
 
       const candidateField = doc.slotType ? fieldMap[doc.slotType] : undefined;
