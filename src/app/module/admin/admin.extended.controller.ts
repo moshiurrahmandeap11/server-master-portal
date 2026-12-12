@@ -7,6 +7,13 @@ import { scraperEngine } from '../../utils/scraper';
 import { adminService, recordAdminAudit } from './admin.service';
 import { adminExtendedService } from './admin.extended.service';
 import { uploadAndRemoveLocalIfR2 } from '../../utils/r2Storage';
+import { runPrivateR2Backfill } from '../../utils/r2Backfill';
+import { sendEmailSafely } from '../../utils/mailer';
+import {
+  dispatchSocialAutoPost,
+  getSocialAutoPostSettings,
+  updateSocialAutoPostSettings,
+} from '../../utils/socialAutoPost';
 
 export const adminExtendedController = {
   uploadApplicantCopy: catchAsync(async (req: Request, res: Response) => {
@@ -23,11 +30,24 @@ export const adminExtendedController = {
     const isAdmit = req.body?.kind === 'admit' || req.body?.docType === 'admit_card';
 
     if (applicationId) {
-      await prisma.applicationRequest.update({
+      const updatedApp = await prisma.applicationRequest.update({
         where: { id: applicationId },
         data: isAdmit ? { admitCardUrl: fileUrl } : { applicantCopyPdfUrl: fileUrl },
+        include: {
+          candidate: { select: { email: true, name: true } },
+          job: { select: { title: true, titleBn: true, organization: true } },
+        },
       });
       await recordAdminAudit('UPLOAD_APPLICANT_COPY', 'ApplicationRequest', applicationId, { fileUrl, isAdmit });
+
+      if (isAdmit && updatedApp.candidate?.email) {
+        const jobTitle = updatedApp.job?.titleBn || updatedApp.job?.title || updatedApp.positionName;
+        sendEmailSafely({
+          to: updatedApp.candidate.email,
+          subject: `প্রবেশপত্র (Admit Card) প্রকাশিত — ${updatedApp.job?.organization || ''} (${updatedApp.trackingNumber})`,
+          html: `<p>প্রিয় ${updatedApp.candidate.name || 'প্রার্থী'},</p><p><strong>${updatedApp.job?.organization || ''}</strong>-এর <strong>${jobTitle}</strong> পদের প্রবেশপত্র (Admit Card) আপনার ড্যাশবোর্ডে যুক্ত করা হয়েছে।</p><p>ট্র্যাকিং নং: <strong>${updatedApp.trackingNumber}</strong>${updatedApp.rollNumber ? `<br/>রোল নং: <strong>${updatedApp.rollNumber}</strong>` : ''}</p><p><a href="https://job-portal.moshiur.pro/dashboard/applications">ড্যাশবোর্ড থেকে প্রবেশপত্র ডাউনলোড করুন</a></p>`,
+        }).catch(() => {});
+      }
     }
 
     return res.status(200).json({
@@ -85,10 +105,70 @@ export const adminExtendedController = {
 
   updateWalletTransaction: catchAsync(async (req: Request, res: Response) => {
     const id = req.params.id || req.body?.id || req.body?.transactionId;
-    const statusVal = req.body?.status || req.body?.decision;
+    const statusVal = req.body?.status || req.body?.decision || req.body?.action;
     if (!id || !statusVal) return res.status(400).json({ success: false, message: 'ট্রানজেকশন আইডি এবং স্ট্যাটাস প্রয়োজন।' });
     const transaction = await adminExtendedService.updateWalletTransactionStatus(id, statusVal, req.body?.note);
     return res.status(200).json({ success: true, message: 'ট্রানজেকশন স্ট্যাটাস আপডেট হয়েছে।', transaction, data: transaction });
+  }),
+
+  approveWalletTransaction: catchAsync(async (req: Request, res: Response) => {
+    const id = req.params.id || req.body?.id || req.body?.transactionId;
+    if (!id) return res.status(400).json({ success: false, message: 'ট্রানজেকশন আইডি প্রয়োজন।' });
+    const transaction = await adminExtendedService.updateWalletTransactionStatus(id, 'COMPLETED', req.body?.note);
+    return res.status(200).json({ success: true, message: 'ওয়ালেট রিচার্জ অনুমোদিত হয়েছে।', transaction, data: transaction });
+  }),
+
+  rejectWalletTransaction: catchAsync(async (req: Request, res: Response) => {
+    const id = req.params.id || req.body?.id || req.body?.transactionId;
+    if (!id) return res.status(400).json({ success: false, message: 'ট্রানজেকশন আইডি প্রয়োজন।' });
+    const transaction = await adminExtendedService.updateWalletTransactionStatus(id, 'FAILED', req.body?.note);
+    return res.status(200).json({ success: true, message: 'ওয়ালেট রিচার্জ বাতিল করা হয়েছে।', transaction, data: transaction });
+  }),
+
+  // Telegram & Facebook Auto-Post Settings & Hooks
+  getSocialAutoPostSettings: catchAsync(async (_req: Request, res: Response) => {
+    const settings = await getSocialAutoPostSettings();
+    return res.status(200).json({ success: true, settings, data: settings });
+  }),
+
+  updateSocialAutoPostSettings: catchAsync(async (req: Request, res: Response) => {
+    const settings = await updateSocialAutoPostSettings(req.body || {});
+    await recordAdminAudit('UPDATE_SOCIAL_AUTOPOST', 'PlatformSettings', 'global', {
+      telegramEnabled: settings.telegramEnabled,
+      facebookEnabled: settings.facebookEnabled,
+      autoPostOnPublish: settings.autoPostOnPublish,
+    });
+    return res.status(200).json({ success: true, message: 'অটো-পোস্ট সেটিংস সংরক্ষিত হয়েছে।', settings, data: settings });
+  }),
+
+  testSocialAutoPost: catchAsync(async (req: Request, res: Response) => {
+    const jobId = req.body?.jobId;
+    const job = jobId
+      ? await prisma.jobCircular.findFirst({ where: { OR: [{ id: jobId }, { slug: jobId }] } })
+      : null;
+    const targetJob = job || {
+      id: 'test-circular',
+      slug: '',
+      title: 'চাকরি সেবা অটো-পোস্ট টেস্ট বার্তা',
+      titleBn: 'চাকরি সেবা অটো-পোস্ট টেস্ট বার্তা',
+      organization: 'চাকরি সেবা (Test)',
+      totalPositions: 1,
+      deadline: new Date(),
+    };
+    const channels = Array.isArray(req.body?.channels) ? req.body.channels : undefined;
+    const result = await dispatchSocialAutoPost(targetJob, { force: true, channels });
+    return res.status(200).json({ success: true, message: 'টেস্ট অটো-পোস্ট প্রক্রিয়া সম্পন্ন হয়েছে।', result, data: result });
+  }),
+
+  triggerJobSocialPost: catchAsync(async (req: Request, res: Response) => {
+    const jobId = req.params.id || req.body?.jobId;
+    const job = await prisma.jobCircular.findFirst({ where: { OR: [{ id: jobId }, { slug: jobId }] } });
+    if (!job) {
+      return res.status(404).json({ success: false, message: 'চাকরির সার্কুলার পাওয়া যায়নি।' });
+    }
+    const channels = Array.isArray(req.body?.channels) ? req.body.channels : undefined;
+    const result = await dispatchSocialAutoPost(job, { force: true, channels });
+    return res.status(200).json({ success: true, message: 'সোশ্যাল অটো-পোস্ট পাঠানো হয়েছে।', result, data: result });
   }),
 
   bulkAssignCategory: catchAsync(async (req: Request, res: Response) => {
@@ -130,6 +210,25 @@ export const adminExtendedController = {
   updateRaffle: catchAsync(async (req: Request, res: Response) => {
     const raffle = await adminExtendedService.updateRaffle(req.params.id, req.body);
     return res.status(200).json({ success: true, message: 'র‍্যাফেল ক্যাম্পেইন আপডেট হয়েছে।', raffle, campaign: raffle, data: raffle });
+  }),
+
+  deleteRaffle: catchAsync(async (req: Request, res: Response) => {
+    await adminExtendedService.deleteRaffle(req.params.id);
+    return res.status(200).json({ success: true, message: 'র‍্যাফেল ক্যাম্পেইন মুছে ফেলা হয়েছে।' });
+  }),
+
+  backfillPrivateR2: catchAsync(async (req: Request, res: Response) => {
+    const dryRun = Boolean(req.body?.dryRun ?? req.query?.dryRun === 'true');
+    const result = await runPrivateR2Backfill(dryRun);
+    if (!dryRun) {
+      await recordAdminAudit('BACKFILL_PRIVATE_R2', 'Security', 'r2-urls', result);
+    }
+    return res.status(200).json({
+      success: true,
+      message: dryRun ? 'প্রাইভেট R2 ব্যাকফিল প্রিভিউ সম্পন্ন।' : 'প্রাইভেট R2 ইউআরএল মাইগ্রেশন সম্পন্ন হয়েছে।',
+      ...result,
+      data: result,
+    });
   }),
 
   // Support Tickets
@@ -183,18 +282,29 @@ export const adminExtendedController = {
 
   verifyCertificate: catchAsync(async (req: Request, res: Response) => {
     const id = req.params.id || req.body?.id || req.body?.recordId;
-    const itemType = req.body?.itemType || req.body?.recordType || req.body?.type || 'document';
+    const itemType = req.body?.itemType || req.body?.recordType || req.body?.type;
+    const resolvedStatus =
+      req.body?.status ||
+      req.body?.verificationStatus ||
+      req.body?.action ||
+      req.body?.decision ||
+      (req.body?.isVerified === false ? 'rejected' : 'verified');
+    const resolvedRemarks =
+      req.body?.remarks ?? req.body?.verificationRemarks ?? req.body?.note ?? undefined;
     const updated = await adminExtendedService.verifyCertificateItem({
       ...req.body,
       id,
       itemType,
-      status: req.body?.status || 'verified',
+      status: resolvedStatus,
+      isVerified: typeof req.body?.isVerified === 'boolean' ? req.body.isVerified : undefined,
+      remarks: resolvedRemarks,
     });
     return res.status(200).json({
       success: true,
       message: 'ভেরিফিকেশন সম্পন্ন হয়েছে।',
       messageBn: 'ভেরিফিকেশন সিদ্ধান্ত সফলভাবে সংরক্ষিত হয়েছে।',
       item: updated,
+      document: updated,
       data: updated,
     });
   }),
