@@ -8,12 +8,14 @@ import { env } from '../../config/env';
 import { bcryptUtils } from '../../utils/bcrypt';
 import { geminiUtils } from '../../utils/gemini';
 import { dispatchExternalNotification } from '../../utils/notificationGateway';
+import { sendEmailSafely } from '../../utils/mailer';
 import { JobStatus, TransactionStatus, TransactionType, UserRole, UserStatus } from '../../../generated/prisma';
 import { adminService, recordAdminAudit } from './admin.service';
 import {
   uploadAndRemoveLocalIfR2,
   deleteFileFromR2IfConfigured,
   extractR2KeyFromUrl,
+  toProtectedPrivateUrl,
 } from '../../utils/r2Storage';
 
 export const adminExtendedService = {
@@ -526,6 +528,10 @@ export const adminExtendedService = {
     if (candidateId === 'ADMIN-SUPER') {
       throw new AppError(status.FORBIDDEN, 'সুপার অ্যাডমিন অ্যাকাউন্ট মোছা যাবে না।');
     }
+    const existing = await prisma.candidate.findUnique({ where: { id: candidateId }, select: { id: true } });
+    if (!existing) {
+      throw new AppError(status.NOT_FOUND, 'প্রার্থী অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।');
+    }
     await prisma.candidate.delete({ where: { id: candidateId } });
     await recordAdminAudit('DELETE_CANDIDATE', 'Candidate', candidateId);
     return { success: true };
@@ -591,6 +597,42 @@ export const adminExtendedService = {
     });
 
     await recordAdminAudit('UPDATE_WALLET_TRANSACTION', 'WalletTransaction', trxId, { targetStatus, note });
+
+    // Auto-email receipt for wallet recharge approval / rejection
+    if (targetStatus === TransactionStatus.COMPLETED || targetStatus === TransactionStatus.FAILED) {
+      prisma.candidate
+        .findUnique({
+          where: { id: updated.candidateId },
+          select: { email: true, name: true, walletBalance: true },
+        })
+        .then((cand) => {
+          if (!cand?.email) return;
+          const amt = Number(updated.amount);
+          const isApproved = targetStatus === TransactionStatus.COMPLETED;
+          const subject = isApproved
+            ? `ওয়ালেট রিচার্জ রসিদ — ৳${amt} অনুমোদিত (${updated.trxId || updated.id})`
+            : `ওয়ালেট রিচার্জ বাতিল হয়েছে (${updated.trxId || updated.id})`;
+          const html = isApproved
+            ? `<p>প্রিয় ${cand.name || 'প্রার্থী'},</p><p>আপনার <strong>৳${amt}</strong> (${updated.method}) ওয়ালেট রিচার্জ অনুরোধ সফলভাবে অনুমোদিত হয়েছে।</p><p>ট্রানজেকশন আইডি: <strong>${updated.trxId || updated.id}</strong><br/>বর্তমান ওয়ালেট ব্যালেন্স: <strong>৳${Number(cand.walletBalance)}</strong></p>`
+            : `<p>প্রিয় ${cand.name || 'প্রার্থী'},</p><p>দুঃখিত, আপনার <strong>৳${amt}</strong> (${updated.method}) ওয়ালেট রিচার্জ অনুরোধটি বাতিল করা হয়েছে।</p><p>কারণ: ${note || 'ট্রানজেকশন আইডি যাচাই করা যায়নি'}</p>`;
+
+          sendEmailSafely({ to: cand.email, subject, html }).catch(() => {});
+          prisma.notificationDelivery
+            .create({
+              data: {
+                id: `DLV-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+                channel: 'email',
+                recipient: cand.email,
+                title: subject,
+                message: isApproved ? `৳${amt} রিচার্জ অনুমোদিত` : `৳${amt} রিচার্জ বাতিল`,
+                status: 'sent',
+              },
+            })
+            .catch(() => {});
+        })
+        .catch(() => {});
+    }
+
     return updated;
   },
 
@@ -722,6 +764,16 @@ export const adminExtendedService = {
     return await prisma.raffleCampaign.update({ where: { id }, data: allowed });
   },
 
+  deleteRaffle: async (id: string) => {
+    const existing = await prisma.raffleCampaign.findUnique({ where: { id } });
+    if (!existing) {
+      throw new AppError(status.NOT_FOUND, 'র‍্যাফেল ক্যাম্পেইন পাওয়া যায়নি।');
+    }
+    await prisma.raffleCampaign.delete({ where: { id } });
+    await recordAdminAudit('DELETE_RAFFLE', 'RaffleCampaign', id);
+    return { success: true, id };
+  },
+
   // 7. Support Tickets & Job Reports
   getSupportTickets: async (statusFilter?: string) => {
     return await prisma.contactMessage.findMany({
@@ -840,7 +892,7 @@ export const adminExtendedService = {
       year: d.createdAt ? new Date(d.createdAt).toLocaleDateString('bn-BD') : undefined,
       result: d.fileSize ? `${Math.max(1, Math.round(d.fileSize / 1024))} KB` : undefined,
       documentId: d.id,
-      documentUrl: d.fileUrl,
+      documentUrl: toProtectedPrivateUrl(d.fileUrl, 'candidate-documents') || d.fileUrl,
       status: toQueueStatus(d.verificationStatus, d.isVerified),
       verificationRemarks: d.verificationRemarks || undefined,
       submittedAt: d.createdAt,
@@ -870,6 +922,7 @@ export const adminExtendedService = {
 
     let filteredDocuments = documents.map((d) => ({
       ...d,
+      fileUrl: toProtectedPrivateUrl(d.fileUrl, 'candidate-documents') || d.fileUrl,
       itemType: 'document',
       status: d.verificationStatus || (d.isVerified ? 'verified' : 'pending'),
     }));
@@ -897,28 +950,41 @@ export const adminExtendedService = {
   verifyCertificateItem: async (payload: {
     id: string;
     itemType?: string;
-    status: string;
+    status?: string;
+    isVerified?: boolean;
     remarks?: string;
+    title?: string;
+    category?: string;
+    slotType?: string;
   }) => {
     if (!payload.id) {
       throw new AppError(status.BAD_REQUEST, 'ডকুমেন্ট বা রেকর্ডের আইডি পাওয়া যায়নি।');
     }
-    const itemType = String(payload.itemType || 'document').toLowerCase();
+    const explicitType = payload.itemType ? String(payload.itemType).toLowerCase() : '';
     const normStatus = String(payload.status || '').toLowerCase();
     const vStatus =
-      normStatus === 'approved' || normStatus === 'verified'
+      payload.isVerified === true || normStatus === 'approved' || normStatus === 'verified' || normStatus === 'approve'
         ? 'verified'
-        : normStatus === 'rejected'
+        : payload.isVerified === false || normStatus === 'rejected' || normStatus === 'reject'
         ? 'rejected'
         : normStatus === 'needs_correction'
         ? 'needs_correction'
         : 'pending';
     const isVerified = vStatus === 'verified';
 
-    if (itemType === 'education') {
+    const docRecord =
+      explicitType === 'education'
+        ? null
+        : await prisma.candidateDocument.findUnique({ where: { id: payload.id } });
+
+    if (!docRecord) {
+      const eduRecord = await prisma.educationRecord.findUnique({ where: { id: payload.id } });
+      if (!eduRecord) {
+        throw new AppError(status.NOT_FOUND, 'ডকুমেন্ট বা শিক্ষাগত রেকর্ড খুঁজে পাওয়া যায়নি।');
+      }
       const updated = await prisma.educationRecord.update({
         where: { id: payload.id },
-        data: { verificationStatus: vStatus, verificationRemarks: payload.remarks || null },
+        data: { verificationStatus: vStatus, verificationRemarks: payload.remarks ?? null },
       });
       await recordAdminAudit('VERIFY_EDUCATION', 'EducationRecord', payload.id, { vStatus });
       return updated;
@@ -929,7 +995,10 @@ export const adminExtendedService = {
       data: {
         isVerified,
         verificationStatus: vStatus,
-        verificationRemarks: payload.remarks || null,
+        verificationRemarks: payload.remarks ?? null,
+        ...(payload.title ? { title: String(payload.title).trim() } : {}),
+        ...(payload.category ? { category: String(payload.category).trim() } : {}),
+        ...(payload.slotType ? { slotType: String(payload.slotType).trim() } : {}),
       },
     });
 
