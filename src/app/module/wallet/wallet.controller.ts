@@ -32,7 +32,17 @@ export const walletController = {
 
   rechargeWallet: catchAsync(async (req: Request, res: Response) => {
     const { amount, method, trxId } = req.body;
-    const result = await walletService.rechargeWallet(req.user!.candidateId, Number(amount), method, trxId);
+    const idempotencyKey =
+      (req.headers['idempotency-key'] as string | undefined) ||
+      (req.headers['x-idempotency-key'] as string | undefined) ||
+      (req.body?.idempotencyKey as string | undefined);
+    const result = await walletService.rechargeWallet(
+      req.user!.candidateId,
+      Number(amount),
+      method,
+      trxId,
+      idempotencyKey,
+    );
 
     return res.status(200).json({
       success: true,
