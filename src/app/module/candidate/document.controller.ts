@@ -6,7 +6,7 @@ import { prisma } from '../../lib/prisma';
 import { env } from '../../config/env';
 import { DocumentType } from '../../../generated/prisma';
 import { processCandidateImage } from '../../utils/imageProcessor';
-import { uploadAndRemoveLocalIfR2, deleteFileFromR2IfConfigured } from '../../utils/r2Storage';
+import { uploadAndRemoveLocalIfR2, deleteFileFromR2IfConfigured, toProtectedPrivateUrl } from '../../utils/r2Storage';
 
 const fieldMap: Record<string, string> = {
   photo: 'photoUrl',
@@ -36,7 +36,12 @@ function mapToPrismaDocType(type: string): DocumentType {
     case 'birth_certificate':
       return DocumentType.BIRTH_CERTIFICATE;
     case 'quota_certificate':
+    case 'noc':
+    case 'departmental_noc':
       return DocumentType.QUOTA_CERTIFICATE;
+    case 'experience':
+    case 'experience_certificate':
+      return DocumentType.OTHER;
     default:
       return DocumentType.OTHER;
   }
@@ -99,36 +104,73 @@ export const documentController = {
       });
     }
 
-    // 2. Save or replace Document record
+    // 2. Save or replace Document record (GUARD-6: auto-replace existing slot for PHOTO_300x300 / SIGNATURE_300x80 or matching slotType)
     const prismaDocType = mapToPrismaDocType(docType);
     let docRecord: any;
 
-    if (replaceDocId) {
-      const existing = await prisma.candidateDocument.findFirst({
-        where: { id: replaceDocId, candidateId },
-      });
-      if (existing) {
-        if (existing.fileUrl) {
-          const oldName = path.basename(existing.fileUrl.split('?')[0]);
+    let targetExisting = replaceDocId
+      ? await prisma.candidateDocument.findFirst({
+          where: { id: replaceDocId, candidateId },
+        })
+      : null;
+
+    if (!targetExisting) {
+      const isSingleSlot =
+        prismaDocType === DocumentType.PHOTO_300x300 ||
+        prismaDocType === DocumentType.SIGNATURE_300x80 ||
+        Boolean(fieldMap[docType]);
+      if (isSingleSlot) {
+        const slotMatches = await prisma.candidateDocument.findMany({
+          where: {
+            candidateId,
+            OR: [
+              { slotType: docType },
+              ...(prismaDocType === DocumentType.PHOTO_300x300 || prismaDocType === DocumentType.SIGNATURE_300x80
+                ? [{ type: prismaDocType }]
+                : []),
+            ],
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (slotMatches.length > 0) {
+          targetExisting = slotMatches[0];
+          // Clean up any extra legacy duplicates in the same slot
+          for (const extra of slotMatches.slice(1)) {
+            if (extra.fileUrl) {
+              const extraName = path.basename(extra.fileUrl.split('?')[0]);
+              const extraPath = path.join(env.CHAKRI_UPLOAD_DIR, 'candidate-documents', extraName);
+              if (fs.existsSync(extraPath)) fs.unlinkSync(extraPath);
+              await deleteFileFromR2IfConfigured(`candidate-documents/${extraName}`);
+            }
+            await prisma.candidateDocument.delete({ where: { id: extra.id } }).catch(() => {});
+          }
+        }
+      }
+    }
+
+    if (targetExisting) {
+      if (targetExisting.fileUrl) {
+        const oldName = path.basename(targetExisting.fileUrl.split('?')[0]);
+        if (oldName && oldName !== finalFileName) {
           const oldPath = path.join(env.CHAKRI_UPLOAD_DIR, 'candidate-documents', oldName);
           if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
           await deleteFileFromR2IfConfigured(`candidate-documents/${oldName}`);
         }
-        docRecord = await prisma.candidateDocument.update({
-          where: { id: existing.id },
-          data: {
-            type: prismaDocType,
-            slotType: docType,
-            category,
-            title: docTitle,
-            fileUrl: relativeUrl,
-            fileSize: finalFileSize,
-            mimeType: finalMimeType,
-            isVerified: false,
-            verificationStatus: 'pending',
-          },
-        });
       }
+      docRecord = await prisma.candidateDocument.update({
+        where: { id: targetExisting.id },
+        data: {
+          type: prismaDocType,
+          slotType: docType,
+          category,
+          title: docTitle,
+          fileUrl: relativeUrl,
+          fileSize: finalFileSize,
+          mimeType: finalMimeType,
+          isVerified: false,
+          verificationStatus: 'pending',
+        },
+      });
     }
 
     if (!docRecord) {
@@ -180,17 +222,8 @@ export const documentController = {
       where: { id: candidateId },
     });
 
-    const toProtectedDocUrl = (raw?: string | null): string | null => {
-      if (!raw) return null;
-      const s = String(raw).trim();
-      if (!s) return null;
-      if (/^\/api\/uploads\/candidate-documents\//.test(s)) return s;
-      if (/r2\.dev|r2\.cloudflarestorage\.com|\/uploads\/candidate-documents\//i.test(s)) {
-        const cleanBase = path.basename(s.split('?')[0]);
-        return cleanBase ? `/api/uploads/candidate-documents/${cleanBase}` : s;
-      }
-      return s;
-    };
+    const toProtectedDocUrl = (raw?: string | null): string | null =>
+      toProtectedPrivateUrl(raw, 'candidate-documents');
 
     const mapped = docs.map((d) => {
       const resolvedType =
