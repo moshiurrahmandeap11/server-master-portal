@@ -4,6 +4,23 @@ import { catchAsync } from '../../shared/catchAsync';
 import { authService } from './auth.service';
 import { CookieUtils } from '../../utils/cookie';
 import { blacklistToken } from '../../utils/tokenBlacklist';
+import { UserRole } from '../../../generated/prisma';
+
+const isAdminPortalRequest = (req: Request): boolean => {
+  const qScope = String(req.query?.scope || '').toLowerCase();
+  const bScope = String(req.body?.scope || req.body?.portal || '').toLowerCase();
+  const hScope = String(req.headers['x-portal-scope'] || '').toLowerCase();
+  const roleHint = String(req.body?.role || '').toLowerCase();
+  const loginId = String(req.body?.loginId || '').toLowerCase();
+  return (
+    qScope === 'admin' ||
+    bScope === 'admin' ||
+    hScope === 'admin' ||
+    roleHint === 'admin' ||
+    Boolean(req.body?.adminPin) ||
+    loginId === 'admin'
+  );
+};
 
 export const authController = {
   signUp: catchAsync(async (req: Request, res: Response) => {
@@ -23,9 +40,24 @@ export const authController = {
 
   login: catchAsync(async (req: Request, res: Response) => {
     const rememberMe = req.body?.rememberMe !== false;
+    const isAdminScope = isAdminPortalRequest(req);
     const result = await authService.login(req.body);
 
-    if (result.accessToken && result.refreshToken) {
+    const isStaffUser =
+      result.user?.role === UserRole.ADMIN || result.user?.role === UserRole.OPERATOR;
+
+    if (isAdminScope) {
+      if (!isStaffUser) {
+        return res.status(status.FORBIDDEN).json({
+          statusCode: status.FORBIDDEN,
+          success: false,
+          message: 'শুধুমাত্র অ্যাডমিন বা অপারেটর অ্যাকাউন্ট দিয়ে এখানে লগইন করা যাবে।',
+        });
+      }
+      if (result.accessToken && result.refreshToken) {
+        CookieUtils.setAdminAuthCookies(res, result.accessToken, result.refreshToken, rememberMe);
+      }
+    } else if (result.accessToken && result.refreshToken) {
       CookieUtils.setAuthCookies(res, result.accessToken, result.refreshToken, rememberMe);
     }
 
@@ -78,10 +110,12 @@ export const authController = {
   }),
 
   refreshToken: catchAsync(async (req: Request, res: Response) => {
-    const token =
-      CookieUtils.getCookie(req, 'refreshToken') ||
-      CookieUtils.getCookie(req, 'cs_refresh_token') ||
-      req.body?.refreshToken;
+    const isAdminScope = isAdminPortalRequest(req);
+    const token = isAdminScope
+      ? CookieUtils.getCookie(req, 'cs_admin_refresh_token') || req.body?.refreshToken
+      : CookieUtils.getCookie(req, 'refreshToken') ||
+        CookieUtils.getCookie(req, 'cs_refresh_token') ||
+        req.body?.refreshToken;
     if (!token) {
       return res.status(status.UNAUTHORIZED).json({
         statusCode: status.UNAUTHORIZED,
@@ -92,7 +126,18 @@ export const authController = {
     }
 
     const result = await authService.refreshToken(token);
-    CookieUtils.setAuthCookies(res, result.accessToken, result.refreshToken);
+    if (isAdminScope) {
+      if (result.user?.role !== UserRole.ADMIN && result.user?.role !== UserRole.OPERATOR) {
+        return res.status(status.FORBIDDEN).json({
+          statusCode: status.FORBIDDEN,
+          success: false,
+          message: 'অ্যাডমিন সেশন অনুমোদিত নয়।',
+        });
+      }
+      CookieUtils.setAdminAuthCookies(res, result.accessToken, result.refreshToken);
+    } else {
+      CookieUtils.setAuthCookies(res, result.accessToken, result.refreshToken);
+    }
 
     const roleName = (result.user.role || 'CANDIDATE').toLowerCase();
 
@@ -110,17 +155,24 @@ export const authController = {
   }),
 
   logout: catchAsync(async (req: Request, res: Response) => {
-    const refreshToken =
-      CookieUtils.getCookie(req, 'refreshToken') ||
-      CookieUtils.getCookie(req, 'cs_refresh_token') ||
-      req.body?.refreshToken;
-    const accessToken =
-      CookieUtils.getCookie(req, 'accessToken') ||
-      CookieUtils.getCookie(req, 'cs_access_token') ||
-      req.headers.authorization?.split(' ')[1];
+    const isAdminScope = isAdminPortalRequest(req);
+    const refreshToken = isAdminScope
+      ? CookieUtils.getCookie(req, 'cs_admin_refresh_token') || req.body?.refreshToken
+      : CookieUtils.getCookie(req, 'refreshToken') ||
+        CookieUtils.getCookie(req, 'cs_refresh_token') ||
+        req.body?.refreshToken;
+    const accessToken = isAdminScope
+      ? CookieUtils.getCookie(req, 'cs_admin_access_token') || req.headers.authorization?.split(' ')[1]
+      : CookieUtils.getCookie(req, 'accessToken') ||
+        CookieUtils.getCookie(req, 'cs_access_token') ||
+        req.headers.authorization?.split(' ')[1];
     blacklistToken(accessToken);
     await authService.logout(refreshToken);
-    CookieUtils.clearAuthCookies(res);
+    if (isAdminScope) {
+      CookieUtils.clearAdminAuthCookies(res);
+    } else {
+      CookieUtils.clearAuthCookies(res);
+    }
 
     res.status(status.OK).json({
       statusCode: status.OK,
