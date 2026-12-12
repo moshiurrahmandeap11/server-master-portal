@@ -209,7 +209,13 @@ export const jobController = {
       });
     }
 
-    const result = await jobService.reportJob(req.body);
+    const result = await jobService.reportJob({
+      ...req.body,
+      userId: req.user?.candidateId,
+      reporterEmail: req.body?.reporterEmail || req.user?.email,
+      reporterPhone: req.body?.reporterPhone || req.user?.phone,
+      reporterName: req.body?.reporterName || req.user?.name,
+    });
     return res.status(200).json({
       success: true,
       trackingCode: result.trackingCode,
