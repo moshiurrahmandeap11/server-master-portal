@@ -18,7 +18,8 @@
     "brain:worker": "node ai-brain/worker.js",
     "spider:browser": "node scripts/spider/browser_agent.js",
     "worker:local": "node scripts/local_spider_worker.js",
-    "sync:alljobs": "node scripts/fetch_and_populate_alljobs.js"
+    "sync:alljobs": "node scripts/fetch_and_populate_alljobs.js",
+    "backfill:r2-private": "tsx src/scripts/backfillPrivateR2Urls.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1168.0",
