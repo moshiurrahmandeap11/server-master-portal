@@ -4,6 +4,8 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  HeadObjectCommand,
+  CopyObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { env } from '../config/env';
@@ -35,9 +37,42 @@ function getR2Client(): S3Client | null {
   return cachedClient;
 }
 
+export function isPrivateR2Key(objectKey: string): boolean {
+  const clean = objectKey.replace(/^\/+/, '');
+  return clean.startsWith('candidate-documents/') || clean.startsWith('applicant-copies/');
+}
+
+export function toProtectedPrivateUrl(
+  urlOrPath?: string | null,
+  defaultFolder: 'candidate-documents' | 'applicant-copies' = 'candidate-documents',
+): string | null {
+  if (!urlOrPath) return null;
+  const s = String(urlOrPath).trim();
+  if (!s) return null;
+  if (/^\/api\/uploads\/(?:candidate-documents|applicant-copies)\/[^/?#]+$/i.test(s)) {
+    return s;
+  }
+  const key = extractR2KeyFromUrl(s);
+  if (key) {
+    const cleanKey = key.replace(/^\/+/, '');
+    if (cleanKey.startsWith('candidate-documents/') || cleanKey.startsWith('applicant-copies/')) {
+      return `/api/uploads/${cleanKey}`;
+    }
+    const base = cleanKey.split('/').pop();
+    return base ? `/api/uploads/${defaultFolder}/${base}` : s;
+  }
+  if (/^\/uploads\/(candidate-documents|applicant-copies)\//i.test(s)) {
+    return `/api${s.split('?')[0]}`;
+  }
+  return s;
+}
+
 export function getR2PublicUrl(objectKey: string): string | null {
   if (!isR2Configured() || !env.R2_BUCKET_NAME) return null;
   const cleanKey = objectKey.replace(/^\/+/, '');
+  if (isPrivateR2Key(cleanKey)) {
+    return `/api/uploads/${cleanKey}`;
+  }
   if (env.R2_PUBLIC_DOMAIN) {
     return `${env.R2_PUBLIC_DOMAIN.replace(/\/+$/, '')}/${cleanKey}`;
   }
@@ -188,5 +223,43 @@ export async function getSignedR2DownloadUrl(
   } catch (err: any) {
     console.warn('[r2Storage] Signed URL generation failed:', err?.message);
     return null;
+  }
+}
+
+export async function resolveSignedR2UrlIfNeeded(
+  urlOrPath?: string | null,
+  expiresInSeconds = 300,
+): Promise<string | null> {
+  const key = extractR2KeyFromUrl(urlOrPath);
+  if (!key) return null;
+  return await getSignedR2DownloadUrl(key, expiresInSeconds);
+}
+
+export async function ensureR2ObjectAtKey(sourceKey: string, targetKey: string): Promise<boolean> {
+  const client = getR2Client();
+  if (!client || !env.R2_BUCKET_NAME) return false;
+  const cleanSource = sourceKey.replace(/^\/+/, '');
+  const cleanTarget = targetKey.replace(/^\/+/, '');
+  if (!cleanSource || !cleanTarget || cleanSource === cleanTarget) return true;
+
+  try {
+    await client.send(new HeadObjectCommand({ Bucket: env.R2_BUCKET_NAME, Key: cleanTarget }));
+    return true;
+  } catch {
+    // Target does not exist yet; try copying from sourceKey
+  }
+
+  try {
+    await client.send(
+      new CopyObjectCommand({
+        Bucket: env.R2_BUCKET_NAME,
+        CopySource: `${env.R2_BUCKET_NAME}/${encodeURIComponent(cleanSource).replace(/%2F/g, '/')}`,
+        Key: cleanTarget,
+      }),
+    );
+    return true;
+  } catch (err: any) {
+    console.warn('[r2Storage] CopyObject failed:', err?.message);
+    return false;
   }
 }
