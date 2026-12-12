@@ -153,6 +153,15 @@ export const adminController = {
     });
   }),
 
+  getJobMatchingCandidates: catchAsync(async (req: Request, res: Response) => {
+    const result = await adminService.getJobMatchingCandidates(req.params.id, req.query as Record<string, any>);
+    return res.status(200).json({
+      success: true,
+      ...result,
+      data: result,
+    });
+  }),
+
   bulkDeleteJobs: catchAsync(async (req: Request, res: Response) => {
     const jobIds = req.body.jobIds || [];
     const result = await adminService.bulkDeleteJobs(jobIds);
@@ -470,6 +479,7 @@ export const adminController = {
 
     // Preserve current admin token so returning to /admin does not require PIN re-login
     const currentAdminToken =
+      CookieUtils.getCookie(req, 'cs_admin_access_token') ||
       CookieUtils.getCookie(req, 'accessToken') ||
       CookieUtils.getCookie(req, 'cs_access_token');
     if (currentAdminToken) {
@@ -524,9 +534,22 @@ export const adminController = {
 
   stopImpersonation: catchAsync(async (req: Request, res: Response) => {
     const backupToken = CookieUtils.getCookie(req, 'cs_admin_backup_token');
+    const existingAdminCookie = CookieUtils.getCookie(req, 'cs_admin_access_token');
     res.clearCookie('cs_impersonating', { path: '/' });
     if (env.COOKIE_DOMAIN) {
       res.clearCookie('cs_impersonating', { path: '/', domain: env.COOKIE_DOMAIN });
+    }
+    if (existingAdminCookie) {
+      CookieUtils.clearAuthCookies(res);
+      res.clearCookie('cs_admin_backup_token', { path: '/' });
+      if (env.COOKIE_DOMAIN) {
+        res.clearCookie('cs_admin_backup_token', { path: '/', domain: env.COOKIE_DOMAIN });
+      }
+      return res.status(200).json({
+        success: true,
+        restoredAdmin: true,
+        message: 'ইমপারসোনেশন বন্ধ করে অ্যাডমিন সেশন পুনরুদ্ধার করা হয়েছে।',
+      });
     }
     if (backupToken) {
       const verified = jwtUtils.verifyAccessToken(backupToken);
@@ -546,7 +569,8 @@ export const adminController = {
               expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
             },
           });
-          CookieUtils.setAuthCookies(res, freshAccess, freshRefresh, false);
+          CookieUtils.setAdminAuthCookies(res, freshAccess, freshRefresh, false);
+          CookieUtils.clearAuthCookies(res);
           res.clearCookie('cs_admin_backup_token', { path: '/' });
           if (env.COOKIE_DOMAIN) {
             res.clearCookie('cs_admin_backup_token', { path: '/', domain: env.COOKIE_DOMAIN });
