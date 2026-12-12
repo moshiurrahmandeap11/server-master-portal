@@ -18,7 +18,19 @@ export const formatJobItem = (j: any) => {
   const totalPostsNum = Number(j.totalPositions) || Number(j.positions?.reduce((acc: number, p: any) => acc + (Number(p.posts) || 0), 0)) || 1;
   const minEdu = j.eligibility?.education || j.positions?.[0]?.minEducation || 'বিজ্ঞপ্তি অনুসারে';
   const sal = j.positions?.[0]?.salary || j.eligibility?.salary || 'জাতীয় পে স্কেল অনুযায়ী';
-  const grd = j.eligibility?.grade || j.positions?.[0]?.grade || 'জাতীয় বেতন স্কেল';
+  const sanitizeGrade = (val: unknown, fallback = 'সরকারি গ্রেড'): string => {
+    const s = String(val || '').trim();
+    if (!s || /\?{2,}/.test(s)) return fallback;
+    return s;
+  };
+  const grd = sanitizeGrade(j.eligibility?.grade || j.positions?.[0]?.grade, 'জাতীয় বেতন স্কেল');
+  const sanitizedPositions = Array.isArray(j.positions)
+    ? (j.positions as any[]).map((p) => ({
+        ...p,
+        ...(p?.grade !== undefined ? { grade: sanitizeGrade(p.grade) } : {}),
+        ...(p?.salaryGrade !== undefined ? { salaryGrade: sanitizeGrade(p.salaryGrade) } : {}),
+      }))
+    : j.positions;
   const catSlug = j.category?.slug || 'govt';
   const catLabel = j.category?.titleBn || 'সরকারি চাকরি';
 
@@ -36,6 +48,7 @@ export const formatJobItem = (j: any) => {
 
   return {
     ...j,
+    positions: sanitizedPositions,
     govtFee: officialFeeNum,
     officialFee: String(officialFeeNum),
     serviceFee: serviceFeeNum,
