@@ -7,6 +7,8 @@ import { checkAuth, optionalAuth } from '../../middleware/checkAuth';
 import { catchAsync } from '../../shared/catchAsync';
 import { JobStatus, UserRole } from '../../../generated/prisma';
 import { getR2ObjectBuffer } from '../../utils/r2Storage';
+import { jobService } from './job.service';
+import { contactController } from '../contact/contact.controller';
 
 const router = Router();
 
@@ -144,7 +146,12 @@ router.get(
 
     const folder = safeSegments[0];
     const filename = path.basename(safeSegments[safeSegments.length - 1]);
-    const isStaff = req.user?.role === UserRole.ADMIN || req.user?.role === UserRole.OPERATOR;
+    const adminUser = (req as any).adminUser;
+    const isStaff =
+      req.user?.role === UserRole.ADMIN ||
+      req.user?.role === UserRole.OPERATOR ||
+      adminUser?.role === UserRole.ADMIN ||
+      adminUser?.role === UserRole.OPERATOR;
 
     if (!isStaff) {
       if (folder === 'candidate-documents' && !filename.startsWith(`${req.user?.candidateId}_`)) {
@@ -258,6 +265,60 @@ router.get(
   }),
 );
 
+// POST /api/support — Submit support ticket (alias of /contact with authenticated candidate autofill & 24h cooldown)
+router.post(
+  '/support',
+  optionalAuth,
+  catchAsync(async (req: Request, res: Response, next) => {
+    if (req.user?.candidateId && (!req.body?.name || !req.body?.phone || !req.body?.email)) {
+      const cand = await prisma.candidate.findUnique({
+        where: { id: req.user.candidateId },
+        select: { name: true, nameBn: true, phone: true, email: true },
+      });
+      if (cand) {
+        req.body = {
+          ...req.body,
+          name: req.body?.name || cand.nameBn || cand.name || 'Candidate',
+          phone: req.body?.phone || cand.phone || '',
+          email: req.body?.email || cand.email || '',
+        };
+      }
+    }
+    return contactController.submitMessage(req, res, next);
+  }),
+);
+
+// POST /api/job-reports — Submit job circular report (REQ-1 unique userId + jobId -> 409)
+router.post(
+  '/job-reports',
+  optionalAuth,
+  catchAsync(async (req: Request, res: Response) => {
+    const { jobId, jobTitle, jobUrl, issueType, issueLabel, reason, details, description, reporterName, reporterPhone, reporterEmail } = req.body || {};
+    const finalIssueType = issueType || reason || 'other';
+    const finalDetails = details || description || reason || '';
+    if (!finalIssueType && !finalDetails) {
+      return res.status(400).json({ success: false, message: 'সমস্যার ধরন ও বিবরণ প্রদান করুন।' });
+    }
+    const result = await jobService.reportJob({
+      userId: req.user?.candidateId,
+      jobId,
+      jobTitle,
+      jobUrl,
+      issueType: finalIssueType,
+      issueLabel: issueLabel || reason || finalIssueType,
+      details: finalDetails,
+      reporterName: reporterName || req.user?.name,
+      reporterPhone: reporterPhone || req.user?.phone,
+      reporterEmail: reporterEmail || req.user?.email,
+    });
+    return res.status(201).json({
+      success: true,
+      ...result,
+      data: result,
+    });
+  }),
+);
+
 // GET /api/cv — Candidate CV profile payload
 router.get(
   '/cv',
@@ -298,6 +359,18 @@ const handleVerifyCoupon = catchAsync(async (req: Request, res: Response) => {
   }
   if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) {
     return res.status(400).json({ success: false, valid: false, error: 'কুপনটির ব্যবহারের সীমা শেষ।' });
+  }
+  if (req.user?.candidateId) {
+    const alreadyRedeemed = await prisma.couponRedemption.findFirst({
+      where: { couponId: coupon.id, candidateId: req.user.candidateId },
+    });
+    if (alreadyRedeemed) {
+      return res.status(409).json({
+        success: false,
+        valid: false,
+        error: 'আপনি ইতিমধ্যে এই কুপনটি ব্যবহার করেছেন।',
+      });
+    }
   }
   const rawVal = Number(coupon.discountValue);
   let discount =
