@@ -6,7 +6,9 @@ import { prisma } from '../../lib/prisma';
 import { env } from '../../config/env';
 import { DocumentType } from '../../../generated/prisma';
 import { geminiUtils } from '../../utils/gemini';
-import { uploadBufferToR2IfConfigured } from '../../utils/r2Storage';
+import { uploadBufferToR2IfConfigured, toProtectedPrivateUrl } from '../../utils/r2Storage';
+import { sendEmailSafely } from '../../utils/mailer';
+import { evaluatePositionEligibility, getCandidateAgeBounds } from '../../utils/eligibility';
 import AppError from '../../errorHelpers/AppError';
 import { IUpdateCandidateProfilePayload, IEducationPayload, IDocumentPayload } from './candidate.interface';
 
@@ -38,16 +40,8 @@ export const candidateService = {
       institutionName: e.institute || '',
     }));
 
-    const toProtectedDocUrl = (raw?: string | null): string | null => {
-      if (!raw) return null;
-      const s = String(raw).trim();
-      if (!s || /^\/api\/uploads\/candidate-documents\//.test(s)) return s || null;
-      if (/r2\.dev|r2\.cloudflarestorage\.com|\/uploads\/candidate-documents\//i.test(s)) {
-        const cleanBase = path.basename(s.split('?')[0]);
-        return cleanBase ? `/api/uploads/candidate-documents/${cleanBase}` : s;
-      }
-      return s;
-    };
+    const toProtectedDocUrl = (raw?: string | null): string | null =>
+      toProtectedPrivateUrl(raw, 'candidate-documents');
 
     const photo = toProtectedDocUrl((safeProfile as any).photoUrl || (safeProfile as any).avatarUrl);
     const signature = toProtectedDocUrl((safeProfile as any).signatureUrl);
@@ -59,6 +53,12 @@ export const candidateService = {
       signatureUrl: signature,
       nidFrontUrl: toProtectedDocUrl((safeProfile as any).nidFrontUrl),
       nidBackUrl: toProtectedDocUrl((safeProfile as any).nidBackUrl),
+      fatherNidUrl: toProtectedDocUrl((safeProfile as any).fatherNidUrl),
+      motherNidUrl: toProtectedDocUrl((safeProfile as any).motherNidUrl),
+      nagorikCertificateUrl: toProtectedDocUrl((safeProfile as any).nagorikCertificateUrl),
+      birthCertificateUrl: toProtectedDocUrl((safeProfile as any).birthCertificateUrl),
+      characterCertificateUrl: toProtectedDocUrl((safeProfile as any).characterCertificateUrl),
+      quotaCertificateUrl: toProtectedDocUrl((safeProfile as any).quotaCertificateUrl),
       education: mappedEducations,
       educations: mappedEducations,
       skills: (safeProfile as any).skills || [],
@@ -165,6 +165,39 @@ export const candidateService = {
     }
     if (payload.photoUrl === '' || payload.photoUrl === null) {
       updateData.avatarUrl = '';
+    }
+
+    // GUARD-2: Unique phone and nid check on profile update (HTTP 409)
+    if (typeof updateData.phone === 'string' && updateData.phone.trim()) {
+      const cleanPhone = updateData.phone
+        .trim()
+        .replace(/[০-৯]/g, (d: string) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
+        .replace(/[\s\-+]/g, '')
+        .replace(/^88/, '');
+      updateData.phone = cleanPhone;
+      const phoneConflict = await prisma.candidate.findFirst({
+        where: { phone: cleanPhone, id: { not: candidateId } },
+        select: { id: true },
+      });
+      if (phoneConflict) {
+        throw new AppError(status.CONFLICT, 'এই মোবাইল নম্বরটি অন্য একটি অ্যাকাউন্টে ব্যবহৃত হচ্ছে।');
+      }
+    } else if (updateData.phone === '') {
+      updateData.phone = null;
+    }
+
+    if (typeof updateData.nid === 'string' && updateData.nid.trim()) {
+      const cleanNid = updateData.nid.trim();
+      updateData.nid = cleanNid;
+      const nidConflict = await prisma.candidate.findFirst({
+        where: { nid: cleanNid, id: { not: candidateId } },
+        select: { id: true },
+      });
+      if (nidConflict) {
+        throw new AppError(status.CONFLICT, 'এই এনআইডি (NID) নম্বরটি অন্য একটি অ্যাকাউন্টে ব্যবহৃত হচ্ছে।');
+      }
+    } else if (updateData.nid === '') {
+      updateData.nid = null;
     }
 
     const incomingEdu = payload.education !== undefined ? payload.education : payload.educations;
@@ -529,7 +562,7 @@ export const candidateService = {
     const [candidate, jobs] = await Promise.all([
       prisma.candidate.findUnique({
         where: { id: candidateId },
-        include: { educations: true },
+        include: { educations: true, documents: true },
       }),
       prisma.jobCircular.findMany({
         where: { status: 'PUBLISHED', deletedAt: null },
@@ -656,11 +689,10 @@ export const candidateService = {
         }
 
         const jobEligibility = (job.eligibility as any) || {};
-        const parsedMinAge = Number(jobEligibility.minAge ?? job.minAge ?? 18);
-        const minAge = Number.isFinite(parsedMinAge) && parsedMinAge >= 18 ? parsedMinAge : 18;
-        const parsedMaxAge = Number(jobEligibility.maxAge ?? job.maxAge ?? 30);
-        const baseMaxAge = Number.isFinite(parsedMaxAge) && parsedMaxAge >= 18 ? parsedMaxAge : 30;
-        const maxAllowed = hasQuotaAgeRelax ? Math.max(baseMaxAge, 32) : baseMaxAge;
+        const { minAge, maxAge: maxAllowed, isDepartmental, isSpecialQuota } = getCandidateAgeBounds(
+          candidate as any,
+          jobEligibility
+        );
         const ageRef = jobEligibility.ageCalculationDate || job.deadline;
         const ageObj = calcAgeYearsAt(candidateDob, ageRef);
 
@@ -668,7 +700,7 @@ export const candidateService = {
           const tooYoung = ageObj.years < minAge;
           const tooOld =
             ageObj.years > maxAllowed ||
-            (!hasQuotaAgeRelax && ageObj.years === maxAllowed && (ageObj.months > 0 || ageObj.days > 0));
+            (!isSpecialQuota && !isDepartmental && ageObj.years === maxAllowed && (ageObj.months > 0 || ageObj.days > 0));
           if (tooYoung || tooOld) return null;
         }
 
@@ -680,24 +712,49 @@ export const candidateService = {
           return null;
         }
 
-        // Strict education hierarchy check (checks jobEligibility + positions[].minEducation + title specialty)
+        // Per-position eligibility evaluation so SSC/HSC candidates aren't matched to Graduation-only posts
         const positionsArr = Array.isArray(job.positions) ? (job.positions as any[]) : [];
-        const positionsEdu = positionsArr.map((p) => p?.minEducation || '').filter(Boolean).join(' ');
+        const evaluatedPositions = positionsArr.map((p, idx) => {
+          const evalRes = evaluatePositionEligibility(candidate as any, job, idx, { requireProfileFields: false });
+          return {
+            positionIndex: idx,
+            title: p?.title || p?.name || evalRes.title,
+            grade: p?.grade || p?.salaryGrade || '',
+            salary: p?.salary || '',
+            minEducation: p?.minEducation || evalRes.minEducation,
+            minAge: evalRes.minAge,
+            maxAge: evalRes.maxAge,
+            govtFee: Number(p?.govtFee ?? job.officialFee ?? 0),
+            serviceCharge: Number(p?.serviceCharge ?? p?.serviceFee ?? job.serviceFee ?? 50),
+            eligible: evalRes.eligible,
+            reasons: evalRes.reasons,
+          };
+        });
+        const eligiblePositions = evaluatedPositions.filter((p) => p.eligible);
+
+        if (positionsArr.length > 0 && eligiblePositions.length === 0) {
+          return null;
+        }
+
+        const positionsEdu = (eligiblePositions.length > 0 ? eligiblePositions : positionsArr)
+          .map((p) => p?.minEducation || '')
+          .filter(Boolean)
+          .join(' ');
         const rawEligEdu = String(jobEligibility.minEducation || jobEligibility.education || '').trim();
-        const reqEdu = `${!rawEligEdu || /বিজ্ঞপ্তি|যেকোনো/.test(rawEligEdu) ? positionsEdu : rawEligEdu}`.toLowerCase();
+        const reqEdu = `${eligiblePositions.length > 0 ? positionsEdu : (!rawEligEdu || /বিজ্ঞপ্তি|যেকোনো/.test(rawEligEdu) ? positionsEdu : rawEligEdu)}`.toLowerCase();
         const catSlug = String(job.category?.slug || 'govt').toLowerCase();
         const catLabel = job.category?.titleBn || 'সরকারি চাকরি';
         const jobBlob = `${job.title} ${job.titleBn || ''} ${job.organization} ${catSlug} ${catLabel} ${JSON.stringify(positionsArr)} ${JSON.stringify(jobEligibility)}`.toLowerCase();
 
         let eduEligible = true;
-        if (userEduList.length > 0 && reqEdu && !reqEdu.includes('বিজ্ঞপ্তি অনুযায়ী') && !reqEdu.includes('যেকোনো')) {
+        if (positionsArr.length === 0 && userEduList.length > 0 && reqEdu && !reqEdu.includes('বিজ্ঞপ্তি অনুযায়ী') && !reqEdu.includes('যেকোনো')) {
           if (/(mbbs|এমবিবিএস|bds|medical)/.test(reqEdu)) eduEligible = hasMbbs;
           else if (/(মাস্টার্স|স্নাতকোত্তর|masters|msc|mba)/.test(reqEdu)) eduEligible = hasMasters;
           else if (/(স্নাতক|ডিগ্রি|honours|বিএসসি|bachelor|bsc|bba|graduate)/.test(reqEdu)) eduEligible = hasGraduate || hasMasters;
           else if (/(ডিপ্লোমা|diploma)/.test(reqEdu)) eduEligible = hasDiploma || hasGraduate || hasMasters;
           else if (/(hsc|এইচএসসি|উচ্চ মাধ্যমিক|আলিম)/.test(reqEdu)) eduEligible = hasHsc || hasDiploma || hasGraduate || hasMasters;
           else if (/(ssc|এসএসসি|মাধ্যমিক|দাখিল)/.test(reqEdu)) eduEligible = hasSsc || hasHsc || hasDiploma || hasGraduate || hasMasters;
-        } else if (userEduList.length > 0 && /(mbbs|এমবিবিএস|মেডিকেল অফিসার|চিকিৎসক)/.test(titleCheck)) {
+        } else if (positionsArr.length === 0 && userEduList.length > 0 && /(mbbs|এমবিবিএস|মেডিকেল অফিসার|চিকিৎসক)/.test(titleCheck)) {
           eduEligible = hasMbbs;
         }
         if (!eduEligible) return null;
@@ -849,6 +906,14 @@ export const candidateService = {
           vacancy: job.totalPositions,
           totalPosts: job.totalPositions,
           salaryGrade: firstPos.salaryGrade || firstPos.grade || 'গ্রেড অনুযায়ী',
+          minAge,
+          maxAge: maxAllowed,
+          ageLimitBadgeBn: isDepartmental
+            ? `বিভাগীয় কোটা: ${minAge}-${maxAllowed} বছর`
+            : `বয়সসীমা: ${minAge}-${maxAllowed} বছর`,
+          isDepartmentalQuota: isDepartmental,
+          eligiblePositions,
+          totalPositionsCount: positionsArr.length,
           matchScore: overallScore,
           matchReasons: reasons,
           skillMatched,
@@ -862,6 +927,10 @@ export const candidateService = {
           job: flatJob,
           isSaved: savedSet.has(job.id),
           recommendationBadgeBn: displayBandBn,
+          eligiblePositions,
+          minAge,
+          maxAge: maxAllowed,
+          ageLimitBadgeBn: flatJob.ageLimitBadgeBn,
           match: {
             jobId: job.id,
             candidateId,
@@ -869,6 +938,10 @@ export const candidateService = {
             displayBand,
             displayBandBn,
             displayBandColor,
+            minAge,
+            maxAge: maxAllowed,
+            ageLimitBadgeBn: flatJob.ageLimitBadgeBn,
+            eligiblePositions,
             eligibilityStatus,
             eligibilityLabelBn:
               eligibilityStatus === 'MEETS_VERIFIED_REQUIREMENTS'
@@ -1072,7 +1145,9 @@ export const candidateService = {
     });
 
     if (shouldSendTest) {
-      await candidateService.sendTestAlert(candidateId, { channel: cleanPayload.smsAlert ? 'sms' : 'in_app' });
+      await candidateService.sendTestAlert(candidateId, {
+        channel: cleanPayload.emailAlert ? 'email' : cleanPayload.smsAlert ? 'sms' : 'in_app',
+      });
     }
 
     return cleanPayload;
@@ -1083,7 +1158,7 @@ export const candidateService = {
     const notifId = `NOTIF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
     const candidate = await prisma.candidate.findUnique({
       where: { id: candidateId },
-      select: { email: true, name: true },
+      select: { email: true, name: true, careerPreferences: true },
     });
 
     const notif = await prisma.notificationItem.create({
@@ -1097,17 +1172,28 @@ export const candidateService = {
       },
     });
 
+    const alertPrefs = (candidate?.careerPreferences as any)?.alerts || {};
+    const shouldSendEmail = Boolean(candidate?.email && (channel === 'email' || alertPrefs.emailAlert === true));
+    let emailSent = false;
+    if (shouldSendEmail && candidate?.email) {
+      emailSent = await sendEmailSafely({
+        to: candidate.email,
+        subject: 'টেস্ট জব অ্যালার্ট — চাকরি সেবা',
+        html: `<p>প্রিয় ${candidate.name || 'প্রার্থী'},</p><p>আপনার <strong>চাকরি সেবা</strong> ইমেইল জব অ্যালার্ট সিস্টেম সঠিকভাবে সক্রিয় রয়েছে। আপনার যোগ্যতা ও পছন্দের জেলা অনুযায়ী নতুন সার্কুলার প্রকাশিত হলে এই ইমেইলে তাৎক্ষণিক অ্যালার্ট পাবেন।</p>`,
+      });
+    }
+
     await prisma.notificationDelivery.create({
       data: {
-        channel,
+        channel: shouldSendEmail ? 'email' : channel,
         recipient: candidate?.email || candidateId,
         title: notif.title,
         message: notif.message,
-        status: 'delivered',
+        status: shouldSendEmail ? (emailSent ? 'sent' : 'queued') : 'delivered',
       },
     });
 
-    return notif;
+    return { ...notif, emailSent };
   },
 
   importResumePdf: async (candidateId: string, fileBuffer: Buffer, filename?: string) => {
