@@ -5,11 +5,13 @@ import AppError from '../../errorHelpers/AppError';
 import { ICreateApplicationPayload } from './application.interface';
 import { ApplicationStatus, DiscountType, TransactionType, TransactionStatus, JobStatus } from '../../../generated/prisma';
 import { sendEmailSafely } from '../../utils/mailer';
+import { evaluatePositionEligibility } from '../../utils/eligibility';
 
 export const applicationService = {
   createApplication: async (candidateId: string, payload: ICreateApplicationPayload) => {
     const job = await prisma.jobCircular.findFirst({
       where: {
+        deletedAt: null,
         OR: [{ id: payload.jobId }, { slug: payload.jobId }],
       },
     });
@@ -29,6 +31,33 @@ export const applicationService = {
     const selectedPos = positionsArr[positionIndex] || positionsArr[0];
     const postName = payload.postName || payload.positionName || selectedPos?.title || 'অফিসার';
 
+    // P0 Multi-Post Eligibility Check: Validate selected positions[positionIndex].minEducation, age, and district
+    const candidateProfile = await prisma.candidate.findUnique({
+      where: { id: candidateId },
+      select: {
+        id: true,
+        dob: true,
+        district: true,
+        quota: true,
+        adminNote: true,
+        quotaCertificateUrl: true,
+        educations: { select: { level: true, examTitle: true, groupMajor: true } },
+        documents: { select: { slotType: true, title: true, category: true } },
+      },
+    });
+    if (!candidateProfile) {
+      throw new AppError(status.NOT_FOUND, 'প্রার্থী অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।');
+    }
+    const eligCheck = evaluatePositionEligibility(candidateProfile, job, positionIndex, {
+      requireProfileFields: true,
+    });
+    if (!eligCheck.eligible) {
+      throw new AppError(
+        status.BAD_REQUEST,
+        eligCheck.reasons.join(' ') || 'আপনি নির্বাচিত পদের জন্য আবেদন করার যোগ্য নন।'
+      );
+    }
+
     const isWalletPayment = (payload.paymentMethod || '').toLowerCase() === 'wallet';
     const useWalletSplit = Boolean(payload.useWalletSplit);
 
@@ -42,11 +71,29 @@ export const applicationService = {
     const trackingNumber = `CS-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
     const applicationId = `APP-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
+    const cleanIdempotencyKey = (payload as any).idempotencyKey
+      ? String((payload as any).idempotencyKey).trim()
+      : undefined;
+
     // Execute atomic financial + application transaction
     let result;
     try {
       result = await prisma.$transaction(async (tx) => {
-        // Check duplicate application atomically inside the transaction
+        if (cleanIdempotencyKey) {
+          const existingIdem = await tx.applicationRequest.findFirst({
+            where: {
+              candidateId,
+              jobId: payload.jobId,
+              positionIndex,
+              corporateTrackingId: cleanIdempotencyKey,
+            },
+          });
+          if (existingIdem) {
+            return existingIdem;
+          }
+        }
+
+        // GUARD-7: Smart duplicate application check — block PENDING/PROCESSING/COMPLETED (all non-REJECTED) with 409, allow re-apply only if REJECTED
         const existing = await tx.applicationRequest.findFirst({
           where: {
             candidateId,
@@ -55,7 +102,7 @@ export const applicationService = {
           },
         });
 
-        if (existing) {
+        if (existing && existing.status !== ApplicationStatus.REJECTED) {
           throw new AppError(status.CONFLICT, 'আপনি ইতিমধ্যে এই পদে আবেদন করেছেন।');
         }
 
@@ -162,36 +209,61 @@ export const applicationService = {
       const mobileDue = Math.max(0, totalAmount - walletDeducted);
       const isFullyPaidByWallet = isWalletPayment || mobileDue === 0;
 
-      // 2. Create Application
-      const application = await tx.applicationRequest.create({
-        data: {
-          id: applicationId,
-          candidateId,
-          jobId: payload.jobId,
-          positionIndex,
-          positionName: postName,
-          trackingNumber,
-          status: ApplicationStatus.PENDING,
-          govtFee,
-          serviceFee: finalServiceFee,
-          discount,
-          totalPaid: totalAmount,
-          splitWalletAmount: walletDeducted > 0 ? walletDeducted : null,
-          paymentMethod: payload.paymentMethod || 'bKash',
-          transactionId: payload.trxId || payload.transactionId || null,
-          paymentScreenshotUrl: payload.paymentScreenshotUrl || null,
-          submissionChannel: payload.submissionChannel || 'teletalk',
-          statusHistory: [
-            {
-              status: 'PENDING',
-              timestamp: new Date().toISOString(),
-              note: isFullyPaidByWallet
-                ? 'আবেদন ফি ওয়ালেট থেকে সফলভাবে পরিশোধ হয়েছে। অপারেটর কিউতে প্রেরণ করা হয়েছে।'
-                : `আবেদন জমা হয়েছে (${payload.paymentMethod || 'মোবাইল ব্যাংকিং'} প্রদেয়: ৳${mobileDue}, TrxID: ${payload.trxId || 'N/A'})। ভেরিফিকেশনের পর প্রসেস শুরু হবে।`,
+      const newHistoryEntry = {
+        status: 'PENDING',
+        timestamp: new Date().toISOString(),
+        note: isFullyPaidByWallet
+          ? 'আবেদন ফি ওয়ালেট থেকে সফলভাবে পরিশোধ হয়েছে। অপারেটর কিউতে প্রেরণ করা হয়েছে।'
+          : `আবেদন জমা হয়েছে (${payload.paymentMethod || 'মোবাইল ব্যাংকিং'} প্রদেয়: ৳${mobileDue}, TrxID: ${payload.trxId || 'N/A'})। ভেরিফিকেশনের পর প্রসেস শুরু হবে।`,
+      };
+
+      // 2. Create Application (or re-apply in-place if previous status was REJECTED)
+      const application = existing
+        ? await tx.applicationRequest.update({
+            where: { id: existing.id },
+            data: {
+              positionName: postName,
+              trackingNumber,
+              status: ApplicationStatus.PENDING,
+              govtFee,
+              serviceFee: finalServiceFee,
+              discount,
+              totalPaid: totalAmount,
+              splitWalletAmount: walletDeducted > 0 ? walletDeducted : null,
+              paymentMethod: payload.paymentMethod || 'bKash',
+              transactionId: payload.trxId || payload.transactionId || null,
+              paymentScreenshotUrl: payload.paymentScreenshotUrl || null,
+              submissionChannel: payload.submissionChannel || 'teletalk',
+              ...(cleanIdempotencyKey ? { corporateTrackingId: cleanIdempotencyKey } : {}),
+              submittedAt: new Date(),
+              statusHistory: [
+                ...(Array.isArray(existing.statusHistory) ? (existing.statusHistory as any[]) : []),
+                newHistoryEntry,
+              ],
             },
-          ],
-        },
-      });
+          })
+        : await tx.applicationRequest.create({
+            data: {
+              id: applicationId,
+              candidateId,
+              jobId: payload.jobId,
+              positionIndex,
+              positionName: postName,
+              trackingNumber,
+              status: ApplicationStatus.PENDING,
+              govtFee,
+              serviceFee: finalServiceFee,
+              discount,
+              totalPaid: totalAmount,
+              splitWalletAmount: walletDeducted > 0 ? walletDeducted : null,
+              paymentMethod: payload.paymentMethod || 'bKash',
+              transactionId: payload.trxId || payload.transactionId || null,
+              paymentScreenshotUrl: payload.paymentScreenshotUrl || null,
+              submissionChannel: payload.submissionChannel || 'teletalk',
+              ...(cleanIdempotencyKey ? { corporateTrackingId: cleanIdempotencyKey } : {}),
+              statusHistory: [newHistoryEntry],
+            },
+          });
 
       // 3. Create Transaction Record(s)
       if (walletDeducted > 0) {
@@ -279,7 +351,7 @@ export const applicationService = {
 
   getMyApplications: async (candidateId: string, query?: { page?: number; limit?: number }) => {
     const page = Math.max(1, Number(query?.page) || 1);
-    const limit = Math.max(1, Math.min(100, Number(query?.limit) || 50));
+    const limit = Math.max(1, Math.min(5000, Number(query?.limit) || 50));
     const skip = (page - 1) * limit;
 
     const [apps, total, allForSummary] = await Promise.all([
