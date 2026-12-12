@@ -6,8 +6,23 @@ import { checkAuth } from '../../middleware/checkAuth';
 import { catchAsync } from '../../shared/catchAsync';
 import { UserRole } from '../../../generated/prisma';
 import { applicantCopyUpload, circularPdfUpload, mediaUpload } from '../../utils/upload';
+import { authController } from '../auth/auth.controller';
+import { authValidation } from '../auth/auth.validation';
+import { validateRequest } from '../../middleware/validateRequest';
+import { authRateLimiter } from '../../middleware/rateLimiter';
 
 const router = Router();
+
+const withAdminScope = (req: any, _res: any, next: any) => {
+  req.query = { ...(req.query || {}), scope: 'admin' };
+  next();
+};
+
+// Isolated Admin Auth endpoints (uses cs_admin_access_token & cs_admin_refresh_token)
+router.post('/auth/login', authRateLimiter, withAdminScope, validateRequest(authValidation.login), authController.login);
+router.post('/auth/refresh-token', withAdminScope, authController.refreshToken);
+router.post('/auth/logout', withAdminScope, authController.logout);
+router.get('/auth/me', withAdminScope, checkAuth(UserRole.ADMIN, UserRole.OPERATOR), authController.getMe);
 
 // Allow restoring preserved admin backup session cookie while currently impersonating candidate
 router.delete('/impersonate', adminController.stopImpersonation);
@@ -139,6 +154,8 @@ router.post('/upload-applicant-copy', applicantCopyUpload.single('file'), adminE
 // Jobs CRUD & AI Generator
 router.get('/jobs', adminController.getJobs);
 router.get('/jobs/:id', adminController.getJobById);
+router.get('/jobs/:id/matching-candidates', adminController.getJobMatchingCandidates);
+router.post('/jobs/:id/social-post', checkAuth(UserRole.ADMIN), adminExtendedController.triggerJobSocialPost);
 router.post('/jobs', adminController.createJob);
 router.put('/jobs', adminController.updateJob);
 router.patch('/jobs', adminController.bulkUpdateJobStatus);
@@ -214,6 +231,7 @@ router.delete('/coupons/:id', adminController.deleteCoupon);
 router.get('/raffles', adminController.getRaffles);
 router.post('/raffles', adminController.createRaffle);
 router.patch('/raffles/:id', adminExtendedController.updateRaffle);
+router.delete('/raffles/:id', adminExtendedController.deleteRaffle);
 
 // Pages & CMS
 router.get('/pages', adminController.getPages);
@@ -233,6 +251,10 @@ router.delete('/media/:id', adminExtendedController.deleteMediaQueryOrParam);
 router.get('/settings', adminController.getPlatformSettings);
 router.put('/settings', checkAuth(UserRole.ADMIN), adminController.updatePlatformSettings);
 router.patch('/settings', checkAuth(UserRole.ADMIN), adminController.updatePlatformSettings);
+router.get('/social-autopost', checkAuth(UserRole.ADMIN), adminExtendedController.getSocialAutoPostSettings);
+router.put('/social-autopost', checkAuth(UserRole.ADMIN), adminExtendedController.updateSocialAutoPostSettings);
+router.patch('/social-autopost', checkAuth(UserRole.ADMIN), adminExtendedController.updateSocialAutoPostSettings);
+router.post('/social-autopost/test', checkAuth(UserRole.ADMIN), adminExtendedController.testSocialAutoPost);
 
 // Audit & Impersonation
 router.get('/audit', adminController.getAudit);
@@ -244,6 +266,8 @@ router.post('/impersonate', adminController.impersonateCandidate);
 router.get('/wallet-transactions', adminController.getWalletTransactions);
 router.patch('/wallet-transactions', checkAuth(UserRole.ADMIN), adminExtendedController.updateWalletTransaction);
 router.patch('/wallet-transactions/:id', checkAuth(UserRole.ADMIN), adminExtendedController.updateWalletTransaction);
+router.post('/wallet-transactions/:id/approve', checkAuth(UserRole.ADMIN), adminExtendedController.approveWalletTransaction);
+router.post('/wallet-transactions/:id/reject', checkAuth(UserRole.ADMIN), adminExtendedController.rejectWalletTransaction);
 
 // Job Reports & Support Tickets
 router.get('/reports', adminExtendedController.getJobReportsExtended);
@@ -391,6 +415,12 @@ router.get('/redirects', catchAsync(async (_req, res) => {
   const redirects = await prisma.redirectRule.findMany({ orderBy: { createdAt: 'desc' } });
   return res.status(200).json({ success: true, redirects, data: redirects });
 }));
+router.post('/redirects', adminExtendedController.manageRedirects);
+router.delete('/redirects', adminExtendedController.manageRedirects);
+router.delete('/redirects/:id', adminExtendedController.manageRedirects);
+
+// Security / Private R2 backfill endpoint
+router.post('/security/backfill-private-r2', checkAuth(UserRole.ADMIN), adminExtendedController.backfillPrivateR2);
 router.get('/referrals', catchAsync(async (_req, res) => {
   const { prisma } = await import('../../lib/prisma');
   const [coupons, raffles] = await Promise.all([
