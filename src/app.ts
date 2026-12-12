@@ -45,7 +45,7 @@ app.use(cors({
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'x-admin-secret', 'Cache-Control'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-admin-secret', 'x-portal-scope', 'Cache-Control', 'Idempotency-Key', 'x-idempotency-key'],
 }));
 
 app.use(cookieParser());
@@ -66,7 +66,12 @@ const uploadsDir = path.resolve(env.CHAKRI_UPLOAD_DIR);
 const serveProtectedCandidateDoc = catchAsync(async (req: Request, res: Response) => {
   const safeFile = path.basename(req.params.filename || '');
   if (!safeFile) return res.status(400).json({ success: false, message: 'Invalid file' });
-  const isStaff = req.user?.role === UserRole.ADMIN || req.user?.role === UserRole.OPERATOR;
+  const adminUser = (req as any).adminUser;
+  const isStaff =
+    req.user?.role === UserRole.ADMIN ||
+    req.user?.role === UserRole.OPERATOR ||
+    adminUser?.role === UserRole.ADMIN ||
+    adminUser?.role === UserRole.OPERATOR;
   const ownsPrefix = Boolean(req.user?.candidateId && safeFile.startsWith(`${req.user.candidateId}_`));
   if (!isStaff && !ownsPrefix) {
     return res.status(403).json({ success: false, message: 'এই নথিতে প্রবেশের অনুমতি নেই।' });
@@ -87,7 +92,12 @@ const serveProtectedCandidateDoc = catchAsync(async (req: Request, res: Response
 const serveProtectedApplicantCopy = catchAsync(async (req: Request, res: Response) => {
   const safeFile = path.basename(req.params.filename || '');
   if (!safeFile) return res.status(400).json({ success: false, message: 'Invalid file' });
-  const isStaff = req.user?.role === UserRole.ADMIN || req.user?.role === UserRole.OPERATOR;
+  const adminUser = (req as any).adminUser;
+  const isStaff =
+    req.user?.role === UserRole.ADMIN ||
+    req.user?.role === UserRole.OPERATOR ||
+    adminUser?.role === UserRole.ADMIN ||
+    adminUser?.role === UserRole.OPERATOR;
   if (!isStaff) {
     const ownedApp = await prisma.applicationRequest.findFirst({
       where: {
