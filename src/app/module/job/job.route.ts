@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { jobController } from './job.controller';
+import { optionalAuth } from '../../middleware/checkAuth';
 
 const router = Router();
 
@@ -25,7 +26,7 @@ router.get('/updated-circulars', jobController.getUpdatedCirculars);
 
 // 3. Reports & Subscriptions
 router.get('/report', jobController.reportJob);
-router.post('/report', jobController.reportJob);
+router.post('/report', optionalAuth, jobController.reportJob);
 
 // 4. Job specific sub-resource
 router.get('/:id/deadline-status', jobController.getDeadlineStatus);
