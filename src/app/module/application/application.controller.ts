@@ -5,7 +5,14 @@ import { applicationService } from './application.service';
 
 export const applicationController = {
   createApplication: catchAsync(async (req: Request, res: Response) => {
-    const result = await applicationService.createApplication(req.user!.candidateId, req.body);
+    const idempotencyKey =
+      (req.headers['idempotency-key'] as string | undefined) ||
+      (req.headers['x-idempotency-key'] as string | undefined) ||
+      (req.body?.idempotencyKey as string | undefined);
+    const result = await applicationService.createApplication(req.user!.candidateId, {
+      ...req.body,
+      ...(idempotencyKey ? { idempotencyKey } : {}),
+    });
 
     return res.status(201).json({
       httpStatusCode: status.CREATED,
