@@ -88,6 +88,34 @@ export const authService = {
       throw new AppError(status.CONFLICT, 'এই ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট রয়েছে। সরাসরি লগইন করুন।');
     }
 
+    const rawPhone = payload.phone?.trim();
+    const cleanPhone = rawPhone
+      ? rawPhone
+          .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
+          .replace(/[\s\-+]/g, '')
+          .replace(/^88/, '')
+      : null;
+    if (cleanPhone) {
+      const phoneExists = await prisma.candidate.findFirst({
+        where: { phone: cleanPhone },
+        select: { id: true },
+      });
+      if (phoneExists) {
+        throw new AppError(status.CONFLICT, 'এই মোবাইল নম্বর দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট রয়েছে।');
+      }
+    }
+
+    const rawNid = (payload as any).nid ? String((payload as any).nid).trim() : null;
+    if (rawNid) {
+      const nidExists = await prisma.candidate.findFirst({
+        where: { nid: rawNid },
+        select: { id: true },
+      });
+      if (nidExists) {
+        throw new AppError(status.CONFLICT, 'এই এনআইডি (NID) নম্বর দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট রয়েছে।');
+      }
+    }
+
     const passwordHash = await bcryptUtils.hashPassword(payload.password);
     const cleanUsername = payload.username?.trim().toLowerCase() || `usr_${cleanEmail.split('@')[0]}_${Math.floor(1000 + Math.random() * 9000)}`;
 
@@ -96,7 +124,8 @@ export const authService = {
         email: cleanEmail,
         name: payload.name.trim(),
         nameBn: payload.nameBn?.trim(),
-        phone: payload.phone?.trim() || null,
+        phone: cleanPhone,
+        ...(rawNid ? { nid: rawNid } : {}),
         username: cleanUsername,
         passwordHash,
         district: payload.district || 'ঢাকা',
