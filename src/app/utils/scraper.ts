@@ -264,41 +264,56 @@ async function ingestNormalizedItems(
       });
       newlyCreatedCount++;
 
+      const itemSourceUrl = (item.url || source.targetUrl || '').trim();
       const existingJob = await prisma.jobCircular.findFirst({
         where: {
-          OR: [{ title: parsed.title }, { titleBn: titleToMatch }],
+          OR: [
+            ...(itemSourceUrl && itemSourceUrl !== source.targetUrl ? [{ sourceUrl: itemSourceUrl }] : []),
+            ...(parsed.title ? [{ title: parsed.title }] : []),
+            { titleBn: titleToMatch },
+          ],
         },
       });
 
-      if (!existingJob) {
+      const positions = Array.isArray(parsed.positions) ? parsed.positions : [];
+      const firstPos: any = positions[0] || {};
+      const totalPositions =
+        Number(
+          parsed.totalPositions ||
+            positions.reduce((acc: number, p: any) => acc + (Number(p.posts || p.vacancies) || 0), 0),
+        ) ||
+        Number(item.posts) ||
+        1;
+      const jobPayload = {
+        title: parsed.title || titleToMatch,
+        titleBn: titleToMatch,
+        organization: parsed.organization || item.org,
+        deadline: parseDeadlineSafe(parsed.deadline || item.deadline),
+        totalPositions,
+        officialFee: normalizeDecimalString(parsed.officialFee ?? firstPos.govtFee ?? item.fee, '200'),
+        serviceFee: normalizeDecimalString(parsed.serviceFee, '50'),
+        sourceUrl: itemSourceUrl || null,
+        officialPdfUrl: item.pdfUrl || null,
+        positions,
+        eligibility: parsed.eligibility || {},
+        instructions: parsed.instructions || null,
+      };
+
+      if (existingJob) {
+        await prisma.jobCircular.update({
+          where: { id: existingJob.id },
+          data: jobPayload,
+        });
+        updatedCount++;
+      } else {
         const jobId = `job-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
         const slug = `${titleToMatch.toLowerCase().replace(/[^a-z0-9\u0980-\u09FF]+/g, '-')}-${Date.now().toString().slice(-4)}`;
-        const positions = Array.isArray(parsed.positions) ? parsed.positions : [];
-        const firstPos: any = positions[0] || {};
-        const totalPositions =
-          Number(
-            parsed.totalPositions ||
-              positions.reduce((acc: number, p: any) => acc + (Number(p.posts || p.vacancies) || 0), 0),
-          ) ||
-          Number(item.posts) ||
-          1;
 
         await prisma.jobCircular.create({
           data: {
             id: jobId,
             slug,
-            title: parsed.title || titleToMatch,
-            titleBn: titleToMatch,
-            organization: parsed.organization || item.org,
-            deadline: parseDeadlineSafe(parsed.deadline || item.deadline),
-            totalPositions,
-            officialFee: normalizeDecimalString(parsed.officialFee ?? firstPos.govtFee ?? item.fee, '200'),
-            serviceFee: normalizeDecimalString(parsed.serviceFee, '50'),
-            sourceUrl: item.url || source.targetUrl,
-            officialPdfUrl: item.pdfUrl || null,
-            positions,
-            eligibility: parsed.eligibility || {},
-            instructions: parsed.instructions || null,
+            ...jobPayload,
             status: JobStatus.DRAFT,
           },
         });
@@ -517,7 +532,11 @@ export const scraperEngine = {
 
     const existing = await prisma.jobCircular.findFirst({
       where: {
-        OR: [{ titleBn }, { title: titleEn }],
+        OR: [
+          ...(raw.sourceUrl ? [{ sourceUrl: String(raw.sourceUrl).trim() }] : []),
+          { titleBn },
+          { title: titleEn },
+        ],
       },
     });
 
