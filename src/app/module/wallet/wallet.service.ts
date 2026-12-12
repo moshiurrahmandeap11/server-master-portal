@@ -110,7 +110,13 @@ export const walletService = {
     };
   },
 
-  rechargeWallet: async (candidateId: string, amount: number, method = 'bKash', trxId?: string) => {
+  rechargeWallet: async (
+    candidateId: string,
+    amount: number,
+    method = 'bKash',
+    trxId?: string,
+    idempotencyKey?: string,
+  ) => {
     if (!Number.isFinite(amount) || amount < 10 || amount > 50000) {
       throw new AppError(status.BAD_REQUEST, 'রিচার্জের পরিমাণ ন্যূনতম ৳১০ থেকে ৳৫০,০০০ এর মধ্যে হতে হবে।');
     }
@@ -120,9 +126,34 @@ export const walletService = {
       throw new AppError(status.BAD_REQUEST, 'সঠিক পেমেন্ট ট্রানজেকশন আইডি (TrxID) প্রদান করুন।');
     }
 
+    const cleanIdempotencyKey = idempotencyKey ? String(idempotencyKey).trim() : undefined;
+
     let result;
     try {
       result = await prisma.$transaction(async (tx) => {
+        if (cleanIdempotencyKey) {
+          const existingByKey = await tx.walletTransaction.findFirst({
+            where: { candidateId, referenceId: cleanIdempotencyKey },
+          });
+          if (existingByKey) {
+            const cand = await tx.candidate.findUnique({
+              where: { id: candidateId },
+              select: { walletBalance: true },
+            });
+            return {
+              transaction: {
+                ...existingByKey,
+                amount: Number(existingByKey.amount),
+                date: existingByKey.createdAt.toISOString(),
+                status: existingByKey.status.toLowerCase(),
+                type: existingByKey.type.toLowerCase(),
+              },
+              newBalance: Number(cand?.walletBalance || 0),
+              idempotentReplay: true,
+            };
+          }
+        }
+
         const existingTrx = await tx.walletTransaction.findFirst({
           where: { trxId: cleanTrxId },
           select: { id: true },
@@ -149,6 +180,7 @@ export const walletService = {
             type: TransactionType.RECHARGE,
             method,
             trxId: cleanTrxId,
+            referenceId: cleanIdempotencyKey || null,
             status: TransactionStatus.PENDING,
             description: `${method} মাধ্যমে ৳${amount} ওয়ালেট রিচার্জ অনুরোধ (TrxID: ${cleanTrxId})। অ্যাডমিন ভেরিফিকেশন অপেক্ষমান।`,
           },
