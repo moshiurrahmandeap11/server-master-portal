@@ -1,5 +1,6 @@
 import status from 'http-status';
 import { prisma } from '../../lib/prisma';
+import { getCandidateAgeBounds } from '../../utils/eligibility';
 import AppError from '../../errorHelpers/AppError';
 import { IJobQueryFilters } from './job.interface';
 import { JobStatus, Prisma } from '../../../generated/prisma';
@@ -38,6 +39,7 @@ export const formatJobItem = (j: any) => {
     govtFee: officialFeeNum,
     officialFee: String(officialFeeNum),
     serviceFee: serviceFeeNum,
+    serviceCharge: serviceFeeNum,
     totalPosts: totalPostsNum,
     totalPositions: totalPostsNum,
     minEducation: minEdu,
@@ -502,6 +504,7 @@ export const jobService = {
     const jobs = await prisma.jobCircular.findMany({
       where: {
         status: JobStatus.PUBLISHED,
+        deletedAt: null,
         createdAt: {
           gte: startOfDay,
           lte: endOfDay,
@@ -514,7 +517,7 @@ export const jobService = {
     const resultJobs = jobs.length > 0 || dateStr
       ? jobs
       : await prisma.jobCircular.findMany({
-          where: { status: JobStatus.PUBLISHED },
+          where: { status: JobStatus.PUBLISHED, deletedAt: null },
           include: { category: true },
           take: 10,
           orderBy: { createdAt: 'desc' },
@@ -532,6 +535,7 @@ export const jobService = {
 
     let where: Prisma.JobCircularWhereInput = {
       status: JobStatus.PUBLISHED,
+      deletedAt: null,
     };
     let orderBy: Prisma.JobCircularOrderByWithRelationInput = { createdAt: 'desc' };
 
@@ -585,7 +589,7 @@ export const jobService = {
 
   getDeadlineStatus: async (jobId: string) => {
     const job = await prisma.jobCircular.findFirst({
-      where: { OR: [{ id: jobId }, { slug: jobId }] },
+      where: { OR: [{ id: jobId }, { slug: jobId }], deletedAt: null },
       select: { id: true, title: true, deadline: true },
     });
 
@@ -654,6 +658,7 @@ export const jobService = {
   },
 
   reportJob: async (payload: {
+    userId?: string;
     jobId?: string;
     jobTitle?: string;
     jobUrl?: string;
@@ -664,23 +669,56 @@ export const jobService = {
     reporterPhone?: string;
     reporterEmail?: string;
   }) => {
+    const targetJobId = (payload.jobId || 'GENERAL').trim();
+
+    // REQ-1: Unique (userId, jobId) guard — return HTTP 409 if already reported
+    let candidateEmail = payload.reporterEmail?.trim().toLowerCase() || undefined;
+    let candidatePhone = payload.reporterPhone?.trim() || undefined;
+    if (payload.userId && (!candidateEmail || !candidatePhone)) {
+      const cand = await prisma.candidate.findUnique({
+        where: { id: payload.userId },
+        select: { email: true, phone: true },
+      });
+      if (cand?.email && !candidateEmail) candidateEmail = cand.email.toLowerCase();
+      if (cand?.phone && !candidatePhone) candidatePhone = cand.phone;
+    }
+
+    const dupOr: any[] = [];
+    if (payload.userId) dupOr.push({ details: { contains: `"userId":"${payload.userId}"` } });
+    if (candidateEmail) dupOr.push({ candidateEmail });
+    if (candidatePhone) dupOr.push({ reporterPhone: candidatePhone });
+
+    if (dupOr.length > 0 && targetJobId !== 'GENERAL') {
+      const existingReport = await prisma.jobReport.findFirst({
+        where: {
+          jobId: targetJobId,
+          OR: dupOr,
+        },
+        select: { id: true },
+      });
+      if (existingReport) {
+        throw new AppError(status.CONFLICT, 'আপনি ইতিমধ্যে এই জবে রিপোর্ট করেছেন।');
+      }
+    }
+
     const trackingCode = `REP-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
 
     const report = await prisma.jobReport.create({
       data: {
         id: trackingCode,
-        jobId: payload.jobId || 'GENERAL',
+        jobId: targetJobId,
         jobTitle: payload.jobTitle || null,
-        candidateEmail: payload.reporterEmail || payload.reporterPhone || null,
+        candidateEmail: candidateEmail || candidatePhone || null,
         reporterName: payload.reporterName || null,
-        reporterPhone: payload.reporterPhone || null,
+        reporterPhone: candidatePhone || null,
         reason: payload.issueLabel || payload.issueType,
         details: JSON.stringify({
+          userId: payload.userId || null,
           jobTitle: payload.jobTitle,
           jobUrl: payload.jobUrl,
           issueType: payload.issueType,
           reporterName: payload.reporterName,
-          reporterPhone: payload.reporterPhone,
+          reporterPhone: candidatePhone,
           description: payload.details,
         }),
         status: 'pending',
@@ -760,7 +798,7 @@ export const jobService = {
     todayStart.setHours(0, 0, 0, 0);
     const [totalSubscribers, totalJobs, dailyDelivered] = await Promise.all([
       prisma.jobAlertSubscription.count(),
-      prisma.jobCircular.count({ where: { status: JobStatus.PUBLISHED } }),
+      prisma.jobCircular.count({ where: { status: JobStatus.PUBLISHED, deletedAt: null } }),
       prisma.notificationDelivery.count({ where: { createdAt: { gte: todayStart } } }),
     ]);
 
@@ -775,7 +813,7 @@ export const jobService = {
 
   checkEligibility: async (candidateId: string | null, jobId: string, positionId?: string) => {
     const job = await prisma.jobCircular.findFirst({
-      where: { OR: [{ id: jobId }, { slug: jobId }], status: JobStatus.PUBLISHED },
+      where: { OR: [{ id: jobId }, { slug: jobId }], status: JobStatus.PUBLISHED, deletedAt: null },
     });
 
     if (!job) {
@@ -793,7 +831,7 @@ export const jobService = {
 
     const candidate = await prisma.candidate.findUnique({
       where: { id: candidateId },
-      include: { educations: true },
+      include: { educations: true, documents: { select: { slotType: true, title: true, category: true } } },
     });
 
     if (!candidate) {
@@ -880,8 +918,7 @@ export const jobService = {
           years -= 1;
           months += 12;
         }
-        const maxAge = Number(jobEligibility.maxAge || 32);
-        const minAge = Number(jobEligibility.minAge || 18);
+        const { minAge, maxAge } = getCandidateAgeBounds(candidate as any, jobEligibility, selectedPos);
         const meetsAge = years >= minAge && years <= maxAge;
         if (!meetsAge) {
           isEligible = false;
@@ -995,7 +1032,7 @@ export const jobService = {
         orderBy: { name: 'asc' },
       }),
       prisma.jobCircular.findMany({
-        where: { status: JobStatus.PUBLISHED },
+        where: { status: JobStatus.PUBLISHED, deletedAt: null },
         select: { id: true, organization: true, organizationSlug: true, totalPositions: true },
       }),
     ]);
@@ -1023,6 +1060,7 @@ export const jobService = {
     const jobs = await prisma.jobCircular.findMany({
       where: {
         status: JobStatus.PUBLISHED,
+        deletedAt: null,
         OR: [
           { organizationSlug: org.slug },
           { organization: org.name },
