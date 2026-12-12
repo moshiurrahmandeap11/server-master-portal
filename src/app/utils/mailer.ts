@@ -29,7 +29,7 @@ export async function sendEmailSafely(payload: EmailPayload): Promise<boolean> {
   if (!payload.to || !payload.to.includes('@')) return false;
 
   const resendKey = process.env.RESEND_API_KEY;
-  const fromAddr = process.env.EMAIL_FROM || 'চাকরি সেবা <noreply@moshiur.pro>';
+  const fromAddr = process.env.RESEND_FROM_EMAIL || process.env.EMAIL_FROM || 'চাকরি সেবা <noreply@moshiur.pro>';
 
   if (resendKey) {
     try {
