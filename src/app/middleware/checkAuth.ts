@@ -17,6 +17,38 @@ const timingSafeMatch = (provided: string, expected?: string): boolean => {
   return crypto.timingSafeEqual(a, b);
 };
 
+const isAdminScopeRequest = (req: Request): boolean => {
+  const scopeQuery = String(req.query?.scope || '').toLowerCase();
+  const scopeHeader = String(req.headers['x-portal-scope'] || '').toLowerCase();
+  return scopeQuery === 'admin' || scopeHeader === 'admin';
+};
+
+const isUploadOrDownloadRoute = (req: Request): boolean => {
+  const p = req.originalUrl || req.path || '';
+  return /^\/(?:api\/)?(?:uploads\/|v1\/download|download)/.test(p);
+};
+
+const verifyTokenAndAccount = async (token: string) => {
+  if (isTokenBlacklisted(token)) {
+    throw new AppError(status.UNAUTHORIZED, 'সেশন লগআউট করা হয়েছে। অনুগ্রহ করে পুনরায় লগইন করুন।');
+  }
+  const verified = jwtUtils.verifyAccessToken(token);
+  if (!verified.success || !verified.data) {
+    throw new AppError(status.UNAUTHORIZED, 'সেশন মেয়াদোত্তীর্ণ অথবা অবৈধ টোকেন। পুনরায় লগইন করুন।');
+  }
+  const user = verified.data;
+  if (user.candidateId !== 'ADMIN-SUPER' && !user.candidateId.startsWith('STAFF-')) {
+    const account = await prisma.candidate.findUnique({
+      where: { id: user.candidateId },
+      select: { status: true, role: true },
+    });
+    if (!account || account.status !== UserStatus.ACTIVE) {
+      throw new AppError(status.UNAUTHORIZED, 'আপনার অ্যাকাউন্টটি নিষ্ক্রিয় বা পাওয়া যায়নি।');
+    }
+  }
+  return user;
+};
+
 export const checkAuth = (...requiredRoles: UserRole[]) => {
   return async (req: Request, _res: Response, next: NextFunction) => {
     try {
@@ -35,34 +67,43 @@ export const checkAuth = (...requiredRoles: UserRole[]) => {
         return next();
       }
 
-      const accessToken =
-        CookieUtils.getCookie(req, 'accessToken') ||
-        CookieUtils.getCookie(req, 'cs_access_token') ||
-        req.headers.authorization?.split(' ')[1];
+      const staffOnly =
+        requiredRoles.length > 0 &&
+        requiredRoles.every((r) => r === UserRole.ADMIN || r === UserRole.OPERATOR);
+      const adminScope = isAdminScopeRequest(req);
+
+      let accessToken: string | undefined;
+      if (adminScope) {
+        accessToken = CookieUtils.getAdminAccessToken(req);
+      } else if (staffOnly) {
+        accessToken =
+          CookieUtils.getCookie(req, 'cs_admin_access_token') ||
+          req.headers.authorization?.split(' ')[1] ||
+          CookieUtils.getCookie(req, 'accessToken') ||
+          CookieUtils.getCookie(req, 'cs_access_token');
+      } else {
+        accessToken = CookieUtils.getCandidateAccessToken(req);
+        if (!accessToken && isUploadOrDownloadRoute(req)) {
+          accessToken = CookieUtils.getCookie(req, 'cs_admin_access_token');
+        }
+      }
 
       if (!accessToken) {
         throw new AppError(status.UNAUTHORIZED, 'অননুমোদিত প্রবেশ! অনুগ্রহ করে লগইন করুন।');
       }
 
-      if (isTokenBlacklisted(accessToken)) {
-        throw new AppError(status.UNAUTHORIZED, 'সেশন লগআউট করা হয়েছে। অনুগ্রহ করে পুনরায় লগইন করুন।');
-      }
+      const user = await verifyTokenAndAccount(accessToken);
 
-      const verified = jwtUtils.verifyAccessToken(accessToken);
-      if (!verified.success || !verified.data) {
-        throw new AppError(status.UNAUTHORIZED, 'সেশন মেয়াদোত্তীর্ণ অথবা অবৈধ টোকেন। পুনরায় লগইন করুন।');
-      }
-
-      const user = verified.data;
-
-      // Ensure candidate account still exists and is active (for non-system admin accounts)
-      if (user.candidateId !== 'ADMIN-SUPER' && !user.candidateId.startsWith('STAFF-')) {
-        const account = await prisma.candidate.findUnique({
-          where: { id: user.candidateId },
-          select: { status: true, role: true },
-        });
-        if (!account || account.status !== UserStatus.ACTIVE) {
-          throw new AppError(status.UNAUTHORIZED, 'আপনার অ্যাকাউন্টটি নিষ্ক্রিয় বা পাওয়া যায়নি।');
+      // Attach isolated adminUser if a valid cs_admin_access_token is also present on upload/download routes
+      const adminCookie = CookieUtils.getCookie(req, 'cs_admin_access_token');
+      if (adminCookie && adminCookie !== accessToken && isUploadOrDownloadRoute(req)) {
+        try {
+          const adminUser = await verifyTokenAndAccount(adminCookie);
+          if (adminUser.role === UserRole.ADMIN || adminUser.role === UserRole.OPERATOR) {
+            (req as any).adminUser = adminUser;
+          }
+        } catch {
+          // Ignore invalid secondary admin token
         }
       }
 
@@ -81,10 +122,9 @@ export const checkAuth = (...requiredRoles: UserRole[]) => {
 
 export const optionalAuth = async (req: Request, _res: Response, next: NextFunction) => {
   try {
-    const accessToken =
-      CookieUtils.getCookie(req, 'accessToken') ||
-      CookieUtils.getCookie(req, 'cs_access_token') ||
-      req.headers.authorization?.split(' ')[1];
+    const accessToken = isAdminScopeRequest(req)
+      ? CookieUtils.getAdminAccessToken(req)
+      : CookieUtils.getCandidateAccessToken(req);
 
     if (accessToken && !isTokenBlacklisted(accessToken)) {
       const verified = jwtUtils.verifyAccessToken(accessToken);
