@@ -343,8 +343,7 @@ const computeStatusCounts = (jobs: any[]) => {
 
     ongoing++;
     const createdMs = job.createdAt ? new Date(job.createdAt).getTime() : 0;
-    const within48h = createdMs > 0 && now.getTime() - createdMs <= 48 * 60 * 60 * 1000;
-    if (job.isFeatured || within48h) newToday++;
+    if (createdMs >= start.getTime()) newToday++;
 
     const daysRemaining = Math.max(0, Math.ceil((deadlineMs - now.getTime()) / (1000 * 60 * 60 * 24)));
     if (daysRemaining > 0 && daysRemaining <= 7) endingSoon++;
@@ -399,8 +398,7 @@ const applyJobFilters = (jobs: any[], filters: IJobQueryFilters): any[] => {
       if (isExpired) return false;
       if (statusFilter === 'new_today') {
         const createdMs = job.createdAt ? new Date(job.createdAt).getTime() : 0;
-        const within48h = createdMs > 0 && now.getTime() - createdMs <= 48 * 60 * 60 * 1000;
-        if (!job.isFeatured && !within48h) return false;
+        if (createdMs < start.getTime()) return false;
       } else if (statusFilter === 'ending_soon') {
         if (daysRemaining <= 0 || daysRemaining > 7) return false;
       } else if (statusFilter === 'ending_today') {
@@ -1013,23 +1011,26 @@ export const jobService = {
   },
 
   getCategories: async () => {
-    const [categories, activeJobs] = await Promise.all([
+    const { start } = getBdTodayBounds();
+    const [categories, publishedJobs] = await Promise.all([
       prisma.category.findMany({
         orderBy: { orderIndex: 'asc' },
-        include: {
-          _count: { select: { jobs: true } },
-        },
       }),
       prisma.jobCircular.findMany({
         where: { status: JobStatus.PUBLISHED, deletedAt: null },
-        select: { id: true, categoryId: true, title: true, titleBn: true, organization: true },
+        select: { id: true, categoryId: true, title: true, titleBn: true, organization: true, deadline: true },
       }),
     ]);
+
+    const activeJobs = publishedJobs.filter((j) => {
+      const deadlineMs = j.deadline ? new Date(j.deadline).getTime() : NaN;
+      return Number.isFinite(deadlineMs) && deadlineMs >= start.getTime();
+    });
 
     return categories.map((cat) => {
       const directCount = activeJobs.filter((j) => j.categoryId === cat.id).length;
       const inferredCount = activeJobs.filter((j) => !j.categoryId && inferCatMatch(cat.slug, j)).length;
-      const resolvedCount = Math.max(cat._count?.jobs || 0, directCount + inferredCount);
+      const resolvedCount = directCount + inferredCount;
       return {
         ...cat,
         jobCount: resolvedCount,
