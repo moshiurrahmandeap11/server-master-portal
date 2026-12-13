@@ -128,8 +128,16 @@ const serveProtectedApplicantCopy = catchAsync(async (req: Request, res: Respons
 
 app.get('/uploads/candidate-documents/:filename', checkAuth(), serveProtectedCandidateDoc);
 app.get('/api/uploads/candidate-documents/:filename', checkAuth(), serveProtectedCandidateDoc);
+app.get('/api/v1/uploads/candidate-documents/:filename', checkAuth(), serveProtectedCandidateDoc);
+app.use('/uploads/candidate-documents', checkAuth());
+app.use('/api/uploads/candidate-documents', checkAuth());
+app.use('/api/v1/uploads/candidate-documents', checkAuth());
 app.get('/uploads/applicant-copies/:filename', checkAuth(), serveProtectedApplicantCopy);
 app.get('/api/uploads/applicant-copies/:filename', checkAuth(), serveProtectedApplicantCopy);
+app.get('/api/v1/uploads/applicant-copies/:filename', checkAuth(), serveProtectedApplicantCopy);
+app.use('/uploads/applicant-copies', checkAuth());
+app.use('/api/uploads/applicant-copies', checkAuth());
+app.use('/api/v1/uploads/applicant-copies', checkAuth());
 
 // Public CMS/marketing media uploads (local disk first, then Cloudflare R2 redirect fallback)
 const redirectMediaToR2 = catchAsync(async (req: Request, res: Response) => {
