@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { adminController } from './admin.controller';
 import { adminExtendedController } from './admin.extended.controller';
 import { adminContentRouter } from './admin.content.controller';
+import { applicationController } from '../application/application.controller';
 import { checkAuth } from '../../middleware/checkAuth';
 import { catchAsync } from '../../shared/catchAsync';
 import { UserRole } from '../../../generated/prisma';
@@ -42,6 +43,8 @@ router.delete('/candidates/:id', checkAuth(UserRole.ADMIN), adminExtendedControl
 
 // Applications & Applicant Copy Upload
 router.get('/applications', adminController.getApplications);
+router.get('/applications/:id/messages', applicationController.getApplicationMessages);
+router.post('/applications/:id/messages', applicationController.postApplicationMessage);
 router.put('/applications/:id/status', adminController.updateApplicationStatus);
 router.patch('/applications/:id', adminController.updateApplicationStatus);
 router.post('/applications/:id/send-email', catchAsync(async (req, res) => {
@@ -155,6 +158,7 @@ router.post('/upload-applicant-copy', applicantCopyUpload.single('file'), adminE
 router.get('/jobs', adminController.getJobs);
 router.get('/jobs/:id', adminController.getJobById);
 router.get('/jobs/:id/matching-candidates', adminController.getJobMatchingCandidates);
+router.get('/jobs/:id/matched-candidates', adminController.getJobMatchingCandidates);
 router.post('/jobs/:id/social-post', checkAuth(UserRole.ADMIN), adminExtendedController.triggerJobSocialPost);
 router.post('/jobs', adminController.createJob);
 router.put('/jobs', adminController.updateJob);
@@ -231,6 +235,7 @@ router.delete('/coupons/:id', adminController.deleteCoupon);
 router.get('/raffles', adminController.getRaffles);
 router.post('/raffles', adminController.createRaffle);
 router.patch('/raffles/:id', adminExtendedController.updateRaffle);
+router.delete('/raffles', adminExtendedController.deleteRaffle);
 router.delete('/raffles/:id', adminExtendedController.deleteRaffle);
 
 // Pages & CMS
@@ -361,6 +366,8 @@ router.use('/', adminContentRouter);
 // Unified Admin Module Endpoints (prevent 404s on secondary admin tabs)
 router.get('/analytics', adminExtendedController.getAnalyticsOverview);
 router.get('/seo', adminExtendedController.getPublishingData);
+router.post('/seo/indexnow', adminExtendedController.triggerIndexNow);
+router.post('/indexnow', adminExtendedController.triggerIndexNow);
 router.get('/publishing/analytics', adminExtendedController.getPublishingData);
 router.get('/health', adminExtendedController.getGovernanceOverview);
 router.get('/roles', adminExtendedController.getStaffMembers);
