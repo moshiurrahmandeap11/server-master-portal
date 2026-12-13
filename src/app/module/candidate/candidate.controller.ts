@@ -332,4 +332,26 @@ export const candidateController = {
       documentUrl: result.documentUrl,
     });
   }),
+
+  getReferralInfo: catchAsync(async (req: Request, res: Response) => {
+    const result = await candidateService.getReferralInfo(req.user!.candidateId);
+    return res.status(200).json({
+      success: true,
+      ...result,
+      data: result,
+    });
+  }),
+
+  applyReferralCode: catchAsync(async (req: Request, res: Response) => {
+    const result = await candidateService.applyReferralCode(
+      req.user!.candidateId,
+      req.body?.code || req.body?.referralCode
+    );
+    return res.status(200).json({
+      success: true,
+      message: `রেফারেল বোনাস ৳${result.bonusAmount} আপনার ওয়ালেটে যোগ হয়েছে!`,
+      ...result,
+      data: result,
+    });
+  }),
 };
