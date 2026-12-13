@@ -536,7 +536,32 @@ export const adminService = {
         where,
         skip,
         take: safeLimit,
-        include: {
+        select: {
+          id: true,
+          candidateId: true,
+          jobId: true,
+          positionIndex: true,
+          positionName: true,
+          trackingNumber: true,
+          status: true,
+          govtFee: true,
+          serviceFee: true,
+          discount: true,
+          totalPaid: true,
+          paymentMethod: true,
+          splitWalletAmount: true,
+          transactionId: true,
+          paymentScreenshotUrl: true,
+          submissionChannel: true,
+          applicantCopyPdfUrl: true,
+          admitCardUrl: true,
+          teletalkUserId: true,
+          teleTalkPassword: true,
+          corporateTrackingId: true,
+          rollNumber: true,
+          operatorNotes: true,
+          submittedAt: true,
+          updatedAt: true,
           candidate: {
             select: {
               id: true,
@@ -552,7 +577,6 @@ export const adminService = {
               photoUrl: true,
               avatarUrl: true,
               signatureUrl: true,
-              educations: { orderBy: { passingYear: 'desc' } },
             },
           },
           job: { select: { id: true, title: true, titleBn: true, organization: true } },
@@ -561,6 +585,21 @@ export const adminService = {
       }),
       prisma.applicationRequest.count({ where }),
     ]);
+
+    // Batch-load educations once per unique candidateId to avoid heavy nested joins on 500+ rows
+    const uniqueCandidateIds = Array.from(new Set(applications.map((a) => a.candidateId).filter(Boolean)));
+    const allEducations = uniqueCandidateIds.length > 0
+      ? await prisma.educationRecord.findMany({
+          where: { candidateId: { in: uniqueCandidateIds } },
+          orderBy: { passingYear: 'desc' },
+        })
+      : [];
+    const eduByCandidate = new Map<string, any[]>();
+    for (const edu of allEducations) {
+      const list = eduByCandidate.get(edu.candidateId) || [];
+      list.push(edu);
+      eduByCandidate.set(edu.candidateId, list);
+    }
 
     const normalizeAppStatus = (raw: string): string => {
       const s = String(raw || '').toUpperCase();
@@ -577,7 +616,7 @@ export const adminService = {
           : a.updatedAt
           ? new Date(a.updatedAt).toISOString()
           : new Date().toISOString();
-        const mappedEdus = (a.candidate?.educations || []).map((e: any) => ({
+        const mappedEdus = (eduByCandidate.get(a.candidateId) || []).map((e: any) => ({
           ...e,
           degree: e.examTitle || e.level,
           subject: e.groupMajor || '',
