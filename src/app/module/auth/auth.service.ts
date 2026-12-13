@@ -7,6 +7,7 @@ import { jwtUtils } from '../../utils/jwt';
 import { emailUtils } from '../../utils/email';
 import { env } from '../../config/env';
 import { toProtectedPrivateUrl } from '../../utils/r2Storage';
+import { computeProfileCompleteness } from '../../utils/eligibility';
 import { ISignUpPayload, ILoginPayload, IVerifyOtpPayload, IAuthResponse } from './auth.interface';
 import { OtpType, UserRole, UserStatus } from '../../../generated/prisma';
 
@@ -482,6 +483,7 @@ export const authService = {
     const { passwordHash: _, ...safeCandidate } = candidate;
     return {
       ...safeCandidate,
+      profileCompleteness: computeProfileCompleteness(safeCandidate as any),
       photoUrl: toProtectedPrivateUrl(safeCandidate.photoUrl || safeCandidate.avatarUrl, 'candidate-documents') || safeCandidate.photoUrl,
       avatarUrl: toProtectedPrivateUrl(safeCandidate.avatarUrl || safeCandidate.photoUrl, 'candidate-documents') || safeCandidate.avatarUrl,
       signatureUrl: toProtectedPrivateUrl(safeCandidate.signatureUrl, 'candidate-documents') || safeCandidate.signatureUrl,
