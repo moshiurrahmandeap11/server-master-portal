@@ -309,3 +309,55 @@ export function evaluatePositionEligibility(
     reasons,
   };
 }
+
+export function computeProfileCompleteness(candidate: {
+  dob?: string | null;
+  dateOfBirth?: string | null;
+  district?: string | null;
+  educations?: any[];
+  skills?: any;
+  experiences?: any;
+  careerPreferences?: any;
+}) {
+  const candidateDob = candidate.dob || candidate.dateOfBirth;
+  const userDistrict = String(candidate.district || '').trim();
+  const educations = Array.isArray(candidate.educations) ? candidate.educations : [];
+  const skills = Array.isArray(candidate.skills) ? candidate.skills : [];
+  const experiences = Array.isArray(candidate.experiences) ? candidate.experiences : [];
+  const careerPrefsObj =
+    candidate.careerPreferences && typeof candidate.careerPreferences === 'object'
+      ? (candidate.careerPreferences as Record<string, any>)
+      : {};
+  const prefCategories = Array.isArray(careerPrefsObj.preferredCategories || careerPrefsObj.categories)
+    ? (careerPrefsObj.preferredCategories || careerPrefsObj.categories)
+    : [];
+
+  const missingFieldsBn: string[] = [];
+  if (!candidateDob) missingFieldsBn.push('জন্মতারিখ');
+  if (educations.length === 0) missingFieldsBn.push('শিক্ষাগত যোগ্যতা');
+  if (skills.length === 0) missingFieldsBn.push('স্কিল');
+  if (experiences.length === 0) missingFieldsBn.push('অভিজ্ঞতা');
+  if (prefCategories.length === 0) missingFieldsBn.push('ক্যারিয়ার পছন্দ');
+  if (!userDistrict) missingFieldsBn.push('নিজ জেলা');
+
+  const filledSections = 6 - missingFieldsBn.length;
+  const percentage = Math.round((filledSections / 6) * 100);
+
+  return {
+    percentage,
+    isComplete: percentage >= 80,
+    sections: {
+      personal: Boolean(candidateDob),
+      education: educations.length > 0,
+      skills: skills.length > 0,
+      experience: experiences.length > 0,
+      careerPreferences: prefCategories.length > 0,
+      location: Boolean(userDistrict),
+    },
+    missingFieldsBn,
+    recommendationTipBn:
+      missingFieldsBn.length > 0
+        ? `আরও ভালো ম্যাচের জন্য যুক্ত করুন: ${missingFieldsBn.join(', ')}`
+        : 'আপনার প্রোফাইল সম্পূর্ণ',
+  };
+}
