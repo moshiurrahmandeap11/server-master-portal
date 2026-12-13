@@ -3,6 +3,8 @@ export interface IJobQueryFilters {
   search?: string;
   q?: string;
   category?: string;
+  categoryId?: string;
+  jobType?: string;
   education?: string;
   deadlineFilter?: string;
   deadline?: string;
