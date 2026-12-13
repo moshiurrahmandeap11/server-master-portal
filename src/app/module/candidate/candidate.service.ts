@@ -8,7 +8,7 @@ import { DocumentType, TransactionStatus, TransactionType } from '../../../gener
 import { geminiUtils } from '../../utils/gemini';
 import { uploadBufferToR2IfConfigured, toProtectedPrivateUrl } from '../../utils/r2Storage';
 import { sendEmailSafely } from '../../utils/mailer';
-import { evaluatePositionEligibility, getCandidateAgeBounds } from '../../utils/eligibility';
+import { evaluatePositionEligibility, getCandidateAgeBounds, computeProfileCompleteness } from '../../utils/eligibility';
 import AppError from '../../errorHelpers/AppError';
 import { IUpdateCandidateProfilePayload, IEducationPayload, IDocumentPayload } from './candidate.interface';
 
@@ -73,6 +73,7 @@ export const candidateService = {
         };
       }),
       walletBalance: Number(safeProfile.walletBalance || 0),
+      profileCompleteness: computeProfileCompleteness(safeProfile as any),
     };
   },
 
@@ -314,6 +315,7 @@ export const candidateService = {
         type: d.slotType || (d.type === 'PHOTO_300x300' ? 'photo' : d.type === 'SIGNATURE_300x80' ? 'signature' : String(d.type).toLowerCase()),
       })),
       walletBalance: Number(safeProfile.walletBalance || 0),
+      profileCompleteness: computeProfileCompleteness(safeProfile as any),
     };
   },
 
@@ -1021,34 +1023,12 @@ export const candidateService = {
         return new Date(b.job.createdAt).getTime() - new Date(a.job.createdAt).getTime();
       });
 
-    const missingFieldsBn: string[] = [];
-    if (!candidateDob) missingFieldsBn.push('জন্মতারিখ');
-    if (userEduList.length === 0) missingFieldsBn.push('শিক্ষাগত যোগ্যতা');
-    if (candidateSkills.length === 0) missingFieldsBn.push('স্কিল');
-    if (candidateExperiences.length === 0) missingFieldsBn.push('অভিজ্ঞতা');
-    if (prefCategories.length === 0) missingFieldsBn.push('ক্যারিয়ার পছন্দ');
-    if (!userDistrict) missingFieldsBn.push('নিজ জেলা');
-
-    const filledSections = 6 - missingFieldsBn.length;
-    const completenessPct = Math.round((filledSections / 6) * 100);
+    const profileCompleteness = computeProfileCompleteness(candidate as any);
 
     return {
       candidateId,
       generatedAt: new Date().toISOString(),
-      profileCompleteness: {
-        percentage: completenessPct,
-        isComplete: completenessPct >= 80,
-        sections: {
-          personal: Boolean(candidateDob),
-          education: userEduList.length > 0,
-          skills: candidateSkills.length > 0,
-          experience: candidateExperiences.length > 0,
-          careerPreferences: prefCategories.length > 0,
-          location: Boolean(userDistrict),
-        },
-        missingFieldsBn,
-        recommendationTipBn: missingFieldsBn.length > 0 ? `আরও ভালো ম্যাচের জন্য যুক্ত করুন: ${missingFieldsBn.join(', ')}` : 'আপনার প্রোফাইল সম্পূর্ণ',
-      },
+      profileCompleteness,
       totalEligibleMatches: filtered.length,
       excellentMatchesCount: filtered.filter((j) => j.match.overallScore >= 90).length,
       strongMatchesCount: filtered.filter((j) => j.match.overallScore >= 75 && j.match.overallScore < 90).length,
