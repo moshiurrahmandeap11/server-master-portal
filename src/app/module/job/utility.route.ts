@@ -9,6 +9,7 @@ import { JobStatus, UserRole } from '../../../generated/prisma';
 import { getR2ObjectBuffer } from '../../utils/r2Storage';
 import { jobService } from './job.service';
 import { contactController } from '../contact/contact.controller';
+import { candidateService } from '../candidate/candidate.service';
 
 const router = Router();
 
@@ -324,17 +325,7 @@ router.get(
   '/cv',
   checkAuth(),
   catchAsync(async (req: Request, res: Response) => {
-    const candidate = await prisma.candidate.findUnique({
-      where: { id: req.user!.candidateId },
-      include: {
-        educations: { orderBy: { passingYear: 'desc' } },
-        documents: { orderBy: { createdAt: 'desc' } },
-      },
-    });
-    if (!candidate) {
-      return res.status(404).json({ success: false, error: 'প্রার্থী পাওয়া যায়নি।' });
-    }
-    const { passwordHash: _, ...safeCandidate } = candidate as any;
+    const safeCandidate = await candidateService.getProfile(req.user!.candidateId);
     return res.status(200).json({
       success: true,
       cv: safeCandidate,
@@ -342,6 +333,20 @@ router.get(
     });
   }),
 );
+
+// PUT/POST /api/cv — Save/Update Candidate CV & Profile data
+const handleSaveCv = catchAsync(async (req: Request, res: Response) => {
+  const updated = await candidateService.updateProfile(req.user!.candidateId, req.body || {});
+  return res.status(200).json({
+    success: true,
+    message: 'সিভি তথ্য সফলভাবে সংরক্ষিত হয়েছে।',
+    cv: updated,
+    data: updated,
+  });
+});
+
+router.put('/cv', checkAuth(), handleSaveCv);
+router.post('/cv', checkAuth(), handleSaveCv);
 
 // GET/POST /api/coupons/verify — Public/candidate coupon verification
 const handleVerifyCoupon = catchAsync(async (req: Request, res: Response) => {
@@ -391,5 +396,22 @@ const handleVerifyCoupon = catchAsync(async (req: Request, res: Response) => {
 
 router.get('/coupons/verify', optionalAuth, handleVerifyCoupon);
 router.post('/coupons/verify', optionalAuth, handleVerifyCoupon);
+
+// GET /api/redirects — Public enabled 301/302 redirect rules for Next.js proxy
+router.get(
+  '/redirects',
+  catchAsync(async (_req: Request, res: Response) => {
+    const redirects = await prisma.redirectRule.findMany({
+      where: { isEnabled: true },
+      select: { id: true, fromPath: true, toPath: true, statusCode: true, isEnabled: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    return res.status(200).json({
+      success: true,
+      redirects,
+      data: redirects,
+    });
+  }),
+);
 
 export const utilityRoutes = router;
