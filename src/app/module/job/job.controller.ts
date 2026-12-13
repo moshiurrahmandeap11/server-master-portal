@@ -303,15 +303,38 @@ export const jobController = {
 
   streamMediaBinary: catchAsync(async (req: Request, res: Response) => {
     const b64 = String(req.query.b || '').trim();
-    if (!b64) {
+    const rawUrlParam = String(req.query.url || '').trim();
+    if (!b64 && !rawUrlParam) {
       return res.status(400).json({ success: false, message: 'মিডিয়া প্যারামিটার পাওয়া যায়নি।' });
     }
     let target = '';
-    try {
-      target = Buffer.from(b64, 'base64').toString('utf8').trim();
-    } catch {
-      return res.status(400).json({ success: false, message: 'অবৈধ মিডিয়া প্যারামিটার।' });
+    if (b64) {
+      try {
+        target = Buffer.from(b64, 'base64').toString('utf8').trim();
+      } catch {
+        return res.status(400).json({ success: false, message: 'অবৈধ মিডিয়া প্যারামিটার।' });
+      }
+    } else {
+      target = rawUrlParam;
     }
+
+    const detectMediaHeaders = (buf: Buffer, urlHint: string, upstreamCt?: string | null) => {
+      const isPdfMagic = buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === '%PDF';
+      const isPdfUrl = /\.pdf(?:[?#]|$)/i.test(urlHint) || (upstreamCt || '').toLowerCase().includes('application/pdf');
+      if (isPdfMagic || isPdfUrl) {
+        return { contentType: 'application/pdf', disposition: 'inline' };
+      }
+      if (buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+        return { contentType: 'image/png', disposition: 'inline' };
+      }
+      if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+        return { contentType: 'image/jpeg', disposition: 'inline' };
+      }
+      if (upstreamCt && /^(?:image|application\/pdf)/i.test(upstreamCt)) {
+        return { contentType: upstreamCt.split(';')[0].trim(), disposition: 'inline' };
+      }
+      return { contentType: 'application/octet-stream', disposition: 'inline' };
+    };
 
     // Serve local public job media (/uploads/media/ or /uploads/circulars/) safely without .pdf Content-Type
     const cleanTargetPath = target.split('?')[0].split('#')[0];
@@ -337,7 +360,9 @@ export const jobController = {
           return res.status(413).json({ success: false, message: 'ফাইলের আকার নির্ধারিত সীমার চেয়ে বড়।' });
         }
         const buffer = await fs.promises.readFile(resolvedPath);
-        res.setHeader('Content-Type', 'application/octet-stream');
+        const { contentType, disposition } = detectMediaHeaders(buffer, filename);
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Content-Disposition', disposition);
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'public, max-age=3600');
         return res.status(200).send(buffer);
@@ -350,7 +375,9 @@ export const jobController = {
       if (r2Buf.length > MAX_MEDIA_BYTES) {
         return res.status(413).json({ success: false, message: 'ফাইলের আকার নির্ধারিত সীমার চেয়ে বড়।' });
       }
-      res.setHeader('Content-Type', 'application/octet-stream');
+      const { contentType, disposition } = detectMediaHeaders(r2Buf, filename);
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Disposition', disposition);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'public, max-age=3600');
       return res.status(200).send(r2Buf);
@@ -362,11 +389,16 @@ export const jobController = {
       const timeout = setTimeout(() => controller.abort(), MEDIA_FETCH_TIMEOUT_MS);
       try {
         let upstream: globalThis.Response | null = null;
-        for (let hop = 0; hop < 3; hop++) {
+        for (let hop = 0; hop < 5; hop++) {
           const safeUrl = await validateExternalMediaUrl(currentUrl);
           upstream = await fetch(safeUrl.toString(), {
             redirect: 'manual',
             signal: controller.signal,
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+              'Accept': 'application/pdf,image/webp,image/apng,image/*,*/*;q=0.8',
+              'Referer': `${safeUrl.origin}/`,
+            },
           });
           if (upstream.status >= 300 && upstream.status < 400) {
             const loc = upstream.headers.get('location');
@@ -404,7 +436,13 @@ export const jobController = {
           }
         }
         const finalBuf = Buffer.concat(chunks.map((c) => Buffer.from(c)));
-        res.setHeader('Content-Type', 'application/octet-stream');
+        const { contentType, disposition } = detectMediaHeaders(
+          finalBuf,
+          currentUrl,
+          upstream.headers.get('content-type'),
+        );
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Content-Disposition', disposition);
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'public, max-age=3600');
         return res.status(200).send(finalBuf);
