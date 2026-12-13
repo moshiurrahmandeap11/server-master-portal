@@ -90,7 +90,13 @@ export const formatJobItem = (j: any) => {
     faqItems: Array.isArray(j.faqItems) ? j.faqItems : Array.isArray(instrObj.faqItems) ? instrObj.faqItems : [],
     smsPrefix: j.smsPrefix || instrObj.smsPrefix || '',
     smsFormat: j.smsFormat || instrObj.smsFormat || '',
-    feeRange: j.feeRange || instrObj.feeRange || '',
+    feeRange: j.feeRange || instrObj.feeRange || (officialFeeNum > 0 ? `৳${officialFeeNum}` : 'বিনামূল্যে / বিজ্ঞপ্তি অনুযায়ী'),
+    jobType: String(j.jobType || eligObj.jobType || instrObj.jobType || (['private', 'private-jobs', 'it', 'ngo', 'ngo-jobs'].includes(catSlug) ? 'PRIVATE' : 'GOVERNMENT')).toUpperCase(),
+    jobLocation: j.jobLocation || eligObj.jobLocation || instrObj.jobLocation || j.districts || eligObj.districts || 'বাংলাদেশ',
+    eligibleDistricts: j.eligibleDistricts || eligObj.eligibleDistricts || (String(eligObj.jobType || instrObj.jobType || '').toUpperCase() === 'PRIVATE' ? 'সকল জেলা' : (j.districts ?? eligObj.districts ?? 'সকল জেলা')),
+    submissionChannel: j.submissionChannel || instrObj.submissionChannel || eligObj.submissionChannel || (String(eligObj.jobType || instrObj.jobType || '').toUpperCase() === 'PRIVATE' ? 'external' : 'teletalk'),
+    externalApplyUrl: j.externalApplyUrl || instrObj.externalApplyUrl || eligObj.externalApplyUrl || j.sourceUrl || '',
+    experience: j.experience || instrObj.experience || eligObj.experience || '',
     applicationStartDate: j.applicationStartDate || instrObj.applicationStartDate || '',
     applicationStartTime: j.applicationStartTime || instrObj.applicationStartTime || '',
     deadlineTime: j.deadlineTime || instrObj.deadlineTime || '',
@@ -190,10 +196,24 @@ const CATEGORY_ALIASES: Record<string, string[]> = {
   'engineering-jobs': ['engineer', 'engineering-jobs'],
   ngo: ['ngo', 'ngo-jobs', 'development-jobs'],
   'ngo-jobs': ['ngo', 'ngo-jobs', 'development-jobs'],
-  private: ['private', 'private-jobs'],
-  'private-jobs': ['private', 'private-jobs'],
+  private: ['private', 'private-jobs', 'it', 'it-jobs', 'ngo', 'ngo-jobs', 'corporate'],
+  'private-jobs': ['private', 'private-jobs', 'it', 'it-jobs', 'ngo', 'ngo-jobs', 'corporate'],
+  it: ['it', 'it-jobs', 'computer', 'software'],
+  'it-jobs': ['it', 'it-jobs', 'computer', 'software'],
   railway: ['railway', 'railway-jobs'],
   defense: ['defense', 'defense-jobs', 'police-jobs'],
+};
+
+const isPrivateJobRecord = (job: any): boolean => {
+  const elig = (job.eligibility as any) || {};
+  const instr = (job.instructions as any) || {};
+  const explicitType = String(job.jobType || elig.jobType || instr.jobType || '').toUpperCase();
+  if (explicitType === 'PRIVATE') return true;
+  if (explicitType === 'GOVERNMENT') return false;
+  const slug = String(job.category?.slug || '').toLowerCase();
+  const id = String(job.category?.id || job.categoryId || '').toLowerCase();
+  return ['private', 'private-jobs', 'cat-private', 'it', 'cat-it', 'ngo', 'ngo-jobs', 'cat-ngo'].includes(slug) ||
+    ['private', 'private-jobs', 'cat-private', 'it', 'cat-it', 'ngo', 'cat-ngo'].includes(id);
 };
 
 const matchesCategoryFilter = (job: any, rawCat: string): boolean => {
@@ -205,10 +225,18 @@ const matchesCategoryFilter = (job: any, rawCat: string): boolean => {
   const jobCatId = String(job.category?.id || job.categoryId || '').toLowerCase().replace(/^cat-/, '');
   const jobCatBn = String(job.category?.titleBn || '').toLowerCase();
 
+  if (aliases.includes('private') || aliases.includes('private-jobs')) {
+    if (isPrivateJobRecord(job)) return true;
+  }
+  if (normalized === 'govt' || normalized === 'government-jobs') {
+    if (isPrivateJobRecord(job)) return false;
+  }
+
   if (jobCatSlug && (aliases.includes(jobCatSlug) || jobCatSlug === normalized)) return true;
   if (jobCatId && (aliases.includes(jobCatId) || jobCatId === normalized)) return true;
   if (aliases.includes('govt') && (jobCatBn.includes('সরকারি') || jobCatBn.includes('মন্ত্রণালয়') || jobCatBn.includes('বিসিএস'))) return true;
   if (aliases.includes('bank') && jobCatBn.includes('ব্যাংক')) return true;
+  if (aliases.includes('private') && (jobCatBn.includes('বেসরকারি') || jobCatBn.includes('প্রাইভেট') || jobCatBn.includes('কর্পোরেট'))) return true;
 
   if (!job.categoryId) {
     if (inferCatMatch(normalized, job)) return true;
@@ -355,7 +383,8 @@ const computeStatusCounts = (jobs: any[]) => {
 
 const applyJobFilters = (jobs: any[], filters: IJobQueryFilters): any[] => {
   const searchTerm = (filters.searchTerm || filters.search || filters.q || '').trim();
-  const category = (filters.category || '').trim();
+  const category = (filters.category || filters.categoryId || '').trim();
+  const jobTypeFilter = (filters.jobType || '').trim().toUpperCase();
   const education = (filters.education || '').trim();
   const deadlineFilter = (filters.deadlineFilter || filters.deadline || (String(filters.closingSoon) === 'true' ? '3d' : '')).trim();
   const publishedFilter = (filters.publishedFilter || filters.publishedAt || '').trim();
@@ -371,6 +400,8 @@ const applyJobFilters = (jobs: any[], filters: IJobQueryFilters): any[] => {
   return jobs.filter((job) => {
     if (searchTerm && !matchesSearchTerm(job, searchTerm)) return false;
     if (category && category !== 'all' && !matchesCategoryFilter(job, category)) return false;
+    if (jobTypeFilter === 'PRIVATE' && !isPrivateJobRecord(job)) return false;
+    if (jobTypeFilter === 'GOVERNMENT' && isPrivateJobRecord(job)) return false;
     if (education && education !== 'all' && !matchesEducationFilter(job, education)) return false;
     if (deadlineFilter && deadlineFilter !== 'all' && !matchesDeadlineFilter(job, deadlineFilter)) return false;
     if (publishedFilter && publishedFilter !== 'all' && !matchesPublishedFilter(job, publishedFilter)) return false;
@@ -1018,7 +1049,7 @@ export const jobService = {
       }),
       prisma.jobCircular.findMany({
         where: { status: JobStatus.PUBLISHED, deletedAt: null },
-        select: { id: true, categoryId: true, title: true, titleBn: true, organization: true, deadline: true },
+        select: { id: true, categoryId: true, category: true, title: true, titleBn: true, organization: true, deadline: true, eligibility: true, instructions: true },
       }),
     ]);
 
@@ -1028,9 +1059,14 @@ export const jobService = {
     });
 
     return categories.map((cat) => {
-      const directCount = activeJobs.filter((j) => j.categoryId === cat.id).length;
-      const inferredCount = activeJobs.filter((j) => !j.categoryId && inferCatMatch(cat.slug, j)).length;
-      const resolvedCount = directCount + inferredCount;
+      const matched = activeJobs.filter((j) => {
+        if (j.categoryId === cat.id) return true;
+        if ((cat.slug === 'private' || cat.slug === 'private-jobs' || cat.id === 'cat-private') && isPrivateJobRecord(j)) {
+          return true;
+        }
+        return !j.categoryId && inferCatMatch(cat.slug, j);
+      });
+      const resolvedCount = matched.length;
       return {
         ...cat,
         jobCount: resolvedCount,
