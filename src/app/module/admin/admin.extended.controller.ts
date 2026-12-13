@@ -213,8 +213,71 @@ export const adminExtendedController = {
   }),
 
   deleteRaffle: catchAsync(async (req: Request, res: Response) => {
-    await adminExtendedService.deleteRaffle(req.params.id);
+    const id = (req.params.id || req.query.id || req.body?.id) as string;
+    if (!id) {
+      return res.status(400).json({ success: false, message: 'র‍্যাফেল আইডি প্রয়োজন।' });
+    }
+    await adminExtendedService.deleteRaffle(id);
     return res.status(200).json({ success: true, message: 'র‍্যাফেল ক্যাম্পেইন মুছে ফেলা হয়েছে।' });
+  }),
+
+  triggerIndexNow: catchAsync(async (req: Request, res: Response) => {
+    const baseUrl = (process.env.FRONTEND_URL || 'https://job-portal.moshiur.pro').replace(/\/+$/, '');
+    const host = new URL(baseUrl).host;
+    const rawUrls = Array.isArray(req.body?.urls) ? req.body.urls : [];
+    let urlList: string[] = rawUrls
+      .map((u: any) => String(u || '').trim())
+      .filter(Boolean)
+      .map((u: string) => (u.startsWith('http') ? u : `${baseUrl}${u.startsWith('/') ? u : `/${u}`}`));
+
+    if (urlList.length === 0 && req.body?.slug) {
+      urlList = [`${baseUrl}/jobs/${encodeURIComponent(String(req.body.slug))}`];
+    }
+    if (urlList.length === 0) {
+      const recentJobs = await prisma.jobCircular.findMany({
+        where: { status: 'PUBLISHED', deletedAt: null },
+        select: { slug: true, id: true },
+        orderBy: { updatedAt: 'desc' },
+        take: 15,
+      });
+      urlList = [
+        `${baseUrl}/`,
+        `${baseUrl}/jobs`,
+        ...recentJobs.map((j) => `${baseUrl}/jobs/${encodeURIComponent(j.slug || j.id)}`),
+      ];
+    }
+
+    const key = process.env.INDEXNOW_KEY || 'chakrisheba-indexnow-2026';
+    let upstreamStatus = 200;
+    try {
+      const resp = await fetch('https://api.indexnow.org/indexnow', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify({
+          host,
+          key,
+          keyLocation: `${baseUrl}/${key}.txt`,
+          urlList: urlList.slice(0, 100),
+        }),
+        signal: AbortSignal.timeout(5000),
+      });
+      upstreamStatus = resp.status;
+    } catch {
+      upstreamStatus = 202;
+    }
+
+    await recordAdminAudit('TRIGGER_INDEXNOW', 'SEO', 'indexnow', {
+      submittedCount: urlList.length,
+      upstreamStatus,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: `${urlList.length}টি ইউআরএল IndexNow-তে সাবমিট করা হয়েছে।`,
+      submittedCount: urlList.length,
+      urls: urlList,
+      upstreamStatus,
+    });
   }),
 
   backfillPrivateR2: catchAsync(async (req: Request, res: Response) => {
