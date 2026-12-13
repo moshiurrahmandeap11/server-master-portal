@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { candidateController } from './candidate.controller';
 import { documentController } from './document.controller';
+import { applicationController } from '../application/application.controller';
 import { candidateValidation } from './candidate.validation';
 import { validateRequest } from '../../middleware/validateRequest';
 import { checkAuth } from '../../middleware/checkAuth';
@@ -70,5 +71,10 @@ router.get('/alerts', candidateController.getAlertPreferences);
 router.post('/alerts', candidateController.saveAlertPreferences);
 router.put('/alerts', candidateController.saveAlertPreferences);
 router.post('/alerts/test', candidateController.sendTestAlert);
+
+// Exam Clashes & Referral
+router.get('/exam-clashes', applicationController.getExamClashes);
+router.get('/referral', candidateController.getReferralInfo);
+router.post('/referral/apply', candidateController.applyReferralCode);
 
 export const candidateRoutes = router;
