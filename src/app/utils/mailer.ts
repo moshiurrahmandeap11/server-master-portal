@@ -48,13 +48,18 @@ export async function sendEmailSafely(payload: EmailPayload): Promise<boolean> {
         }),
       });
       if (res.ok) return true;
+      const errBody = await res.text().catch(() => '');
+      console.warn('[mailer] Resend HTTP', res.status, errBody.slice(0, 160));
     } catch (err: any) {
       console.warn('[mailer] Resend failed:', err?.message);
     }
   }
 
   const transporter = getTransporter();
-  if (!transporter) return false;
+  if (!transporter) {
+    console.warn(`[mailer] No RESEND_API_KEY or SMTP config found — email skipped for ${payload.to}`);
+    return false;
+  }
 
   try {
     await transporter.sendMail({
