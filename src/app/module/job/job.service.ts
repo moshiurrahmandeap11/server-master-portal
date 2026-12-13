@@ -204,12 +204,17 @@ const CATEGORY_ALIASES: Record<string, string[]> = {
   defense: ['defense', 'defense-jobs', 'police-jobs'],
 };
 
+const GOVT_AUTONOMOUS_ORG_RE =
+  /(biwtc|brtc|bpdb|pgcb|desco|dpdc|wasa|reb|bredb|petrobangla|bapex|bpc|bcic|bsfic|bsec|bjmc|btmc|bscic|bangladesh\s+bank|sonali|janata|agrani|rupali|krishi|সরকারি|মন্ত্রণালয়|অধিদপ্তর|পরিদপ্তর|বিসিএস|করপোরেশন|কর্পোরেশন|কর্তৃপক্ষ|corporation|authority|directorate|ministry)/i;
+
 const isPrivateJobRecord = (job: any): boolean => {
   const elig = (job.eligibility as any) || {};
   const instr = (job.instructions as any) || {};
   const explicitType = String(job.jobType || elig.jobType || instr.jobType || '').toUpperCase();
   if (explicitType === 'PRIVATE') return true;
   if (explicitType === 'GOVERNMENT') return false;
+  const orgAndTitle = `${job.organization || ''} ${job.title || ''} ${job.titleBn || ''}`;
+  if (GOVT_AUTONOMOUS_ORG_RE.test(orgAndTitle)) return false;
   const slug = String(job.category?.slug || '').toLowerCase();
   const id = String(job.category?.id || job.categoryId || '').toLowerCase();
   return ['private', 'private-jobs', 'cat-private', 'it', 'cat-it', 'ngo', 'ngo-jobs', 'cat-ngo'].includes(slug) ||
@@ -225,8 +230,9 @@ const matchesCategoryFilter = (job: any, rawCat: string): boolean => {
   const jobCatId = String(job.category?.id || job.categoryId || '').toLowerCase().replace(/^cat-/, '');
   const jobCatBn = String(job.category?.titleBn || '').toLowerCase();
 
-  if (aliases.includes('private') || aliases.includes('private-jobs')) {
-    if (isPrivateJobRecord(job)) return true;
+  // Strict Private Jobs filter: never leak govt/autonomous jobs (e.g., BIWTC)
+  if (normalized === 'private' || normalized === 'private-jobs') {
+    return isPrivateJobRecord(job);
   }
   if (normalized === 'govt' || normalized === 'government-jobs') {
     if (isPrivateJobRecord(job)) return false;
@@ -1059,11 +1065,17 @@ export const jobService = {
     });
 
     return categories.map((cat) => {
+      const catSlugLow = String(cat.slug || '').toLowerCase();
+      const catIdLow = String(cat.id || '').toLowerCase();
+      const catBnLow = String(cat.titleBn || '').toLowerCase();
+      const isPrivateCategory =
+        catSlugLow.includes('private') ||
+        catIdLow.includes('private') ||
+        catBnLow.includes('বেসরকারি');
+
       const matched = activeJobs.filter((j) => {
+        if (isPrivateCategory) return isPrivateJobRecord(j);
         if (j.categoryId === cat.id) return true;
-        if ((cat.slug === 'private' || cat.slug === 'private-jobs' || cat.id === 'cat-private') && isPrivateJobRecord(j)) {
-          return true;
-        }
         return !j.categoryId && inferCatMatch(cat.slug, j);
       });
       const resolvedCount = matched.length;
@@ -1087,19 +1099,30 @@ export const jobService = {
       }),
     ]);
 
-    return orgs.map((org) => {
-      const matched = publishedJobs.filter(
-        (j) =>
-          (j.organizationSlug && j.organizationSlug === org.slug) ||
-          j.organization === org.name ||
-          (org.nameBn && j.organization === org.nameBn),
-      );
-      return {
-        ...org,
-        activeJobsCount: matched.length,
-        totalVacancies: matched.reduce((sum, j) => sum + (j.totalPositions || 0), 0),
-      };
-    });
+    const isCorruptedOrgName = (val?: string | null): boolean => {
+      const s = String(val || '').trim();
+      return !s || /\?{2,}/.test(s);
+    };
+
+    return orgs
+      .filter((org) => !(isCorruptedOrgName(org.name) && isCorruptedOrgName(org.nameBn)))
+      .map((org) => {
+        const cleanName = isCorruptedOrgName(org.name) ? (org.nameBn || 'সরকারি প্রতিষ্ঠান') : org.name;
+        const cleanNameBn = isCorruptedOrgName(org.nameBn) ? cleanName : org.nameBn;
+        const matched = publishedJobs.filter(
+          (j) =>
+            (j.organizationSlug && j.organizationSlug === org.slug) ||
+            j.organization === org.name ||
+            (org.nameBn && j.organization === org.nameBn),
+        );
+        return {
+          ...org,
+          name: cleanName,
+          nameBn: cleanNameBn,
+          activeJobsCount: matched.length,
+          totalVacancies: matched.reduce((sum, j) => sum + (j.totalPositions || 0), 0),
+        };
+      });
   },
 
   getOrganizationBySlug: async (slug: string) => {
