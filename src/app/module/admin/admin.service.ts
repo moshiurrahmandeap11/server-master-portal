@@ -18,6 +18,7 @@ import {
   dispatchSocialAutoPost,
   triggerFrontendRevalidation,
 } from '../../utils/socialAutoPost';
+import { toProtectedPrivateUrl } from '../../utils/r2Storage';
 
 async function resolveOrCreateOrganizationSlug(
   organizationName?: string | null,
@@ -149,17 +150,21 @@ async function dispatchJobPublishAlerts(job: any) {
       if (alertPrefs.alertsEnabled === false && !alertPrefs.categories?.length) continue;
 
       // Filter candidate by district, age (18-32 or 35 for departmental quota), and education
-      const isEligibleForAnyPosition = positionsArr.some((_, idx) => {
-        const res = evaluatePositionEligibility(cand, job, idx, { requireProfileFields: true });
-        return res.eligible;
-      });
-      if (!isEligibleForAnyPosition) continue;
+      const eligiblePositions = positionsArr
+        .map((p, idx) => evaluatePositionEligibility(cand, job, idx, { requireProfileFields: true }))
+        .filter((res) => res.eligible);
+      if (eligiblePositions.length === 0) continue;
 
       // Also respect candidate's preferred alert districts if explicitly configured
       const prefAlertDistricts: string[] = Array.isArray(alertPrefs.districts)
         ? alertPrefs.districts.map((d: any) => String(d).toLowerCase().trim()).filter(Boolean)
         : [];
-      const jobDistText = String((job.eligibility as any)?.districts || (job.eligibility as any)?.district || '').toLowerCase();
+      const jobDistText = String(
+        (job.eligibility as any)?.eligibleDistricts ||
+        (job.eligibility as any)?.districts ||
+        (job.eligibility as any)?.district ||
+        ''
+      ).toLowerCase();
       const jobIsAllDistricts =
         !jobDistText ||
         jobDistText.includes('সকল') ||
@@ -174,11 +179,12 @@ async function dispatchJobPublishAlerts(job: any) {
         continue;
       }
 
+      const eligiblePostNames = eligiblePositions.map((p) => p.title).slice(0, 3).join(', ');
       notifBatch.push({
         id: `NOTIF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
         candidateId: cand.id,
         title: 'নতুন চাকরির বিজ্ঞপ্তি প্রকাশিত হয়েছে',
-        message: `${job.organization}: ${jobTitle}`,
+        message: `${job.organization}: ${jobTitle}${eligiblePostNames ? ` (যোগ্য পদ: ${eligiblePostNames})` : ''}`,
         type: 'info',
         actionUrl: `/jobs/${job.slug || job.id}`,
       });
@@ -189,22 +195,34 @@ async function dispatchJobPublishAlerts(job: any) {
 
       if (cand.email && wantsEmail) {
         notifiedEmails.add(cand.email.toLowerCase());
+        const emailRecipient = cand.email;
         sendEmailSafely({
-          to: cand.email,
+          to: emailRecipient,
           subject: `নতুন নিয়োগ বিজ্ঞপ্তি: ${job.organization} — ${jobTitle}`,
-          html: `<p>প্রিয় ${cand.name || 'প্রার্থী'},</p><p>আপনার যোগ্যতা ও জেলা অনুযায়ী <strong>${job.organization}</strong>-এর নতুন নিয়োগ বিজ্ঞপ্তি প্রকাশিত হয়েছে:</p><p><strong>${jobTitle}</strong></p><p><a href="https://job-portal.moshiur.pro/jobs/${job.slug || job.id}">বিস্তারিত দেখুন ও আবেদন করুন</a></p>`,
-        }).catch(() => {});
-        prisma.notificationDelivery
-          .create({
-            data: {
-              id: `DLV-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
-              channel: 'email',
-              recipient: cand.email,
-              title: `নতুন নিয়োগ বিজ্ঞপ্তি: ${jobTitle}`,
-              message: `${job.organization}: ${jobTitle}`,
-              status: 'sent',
-              jobId: job.id,
-            },
+          html: `<p>প্রিয় ${cand.name || 'প্রার্থী'},</p><p>আপনার শিক্ষাগত যোগ্যতা, বয়স ও জেলা অনুযায়ী <strong>${job.organization}</strong>-এর নতুন নিয়োগ বিজ্ঞপ্তি প্রকাশিত হয়েছে:</p><p><strong>${jobTitle}</strong></p>${eligiblePostNames ? `<p>যোগ্য পদসমূহ: <strong>${eligiblePostNames}</strong></p>` : ''}<p><a href="https://job-portal.moshiur.pro/jobs/${job.slug || job.id}">বিস্তারিত দেখুন ও আবেদন করুন</a></p>`,
+        })
+          .then((sent) => {
+            if (!sent) {
+              console.warn(`[dispatchJobPublishAlerts] Email delivery returned false for ${emailRecipient}`);
+            }
+            return prisma.notificationDelivery.create({
+              data: {
+                id: `DLV-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+                channel: 'email',
+                recipient: emailRecipient,
+                title: `নতুন নিয়োগ বিজ্ঞপ্তি: ${jobTitle}`,
+                message: `${job.organization}: ${jobTitle}`,
+                status: sent ? 'sent' : 'failed',
+                jobId: job.id,
+                metadata: {
+                  eligiblePositions: eligiblePositions.map((p) => ({
+                    positionIndex: p.positionIndex,
+                    title: p.title,
+                    minEducation: p.minEducation,
+                  })),
+                },
+              },
+            });
           })
           .catch(() => {});
       }
@@ -472,7 +490,26 @@ export const adminService = {
     return {
       ...safeCandidate,
       accountStatus: String(candidate.status || 'ACTIVE').toLowerCase(),
-      photoUrl: candidate.avatarUrl || '',
+      photoUrl: toProtectedPrivateUrl(candidate.photoUrl || candidate.avatarUrl, 'candidate-documents') || '',
+      avatarUrl: toProtectedPrivateUrl(candidate.avatarUrl || candidate.photoUrl, 'candidate-documents') || '',
+      signatureUrl: toProtectedPrivateUrl(candidate.signatureUrl, 'candidate-documents') || '',
+      nidFrontUrl: toProtectedPrivateUrl(candidate.nidFrontUrl, 'candidate-documents') || '',
+      nidBackUrl: toProtectedPrivateUrl(candidate.nidBackUrl, 'candidate-documents') || '',
+      fatherNidUrl: toProtectedPrivateUrl(candidate.fatherNidUrl, 'candidate-documents') || '',
+      motherNidUrl: toProtectedPrivateUrl(candidate.motherNidUrl, 'candidate-documents') || '',
+      nagorikCertificateUrl: toProtectedPrivateUrl(candidate.nagorikCertificateUrl, 'candidate-documents') || '',
+      birthCertificateUrl: toProtectedPrivateUrl(candidate.birthCertificateUrl, 'candidate-documents') || '',
+      characterCertificateUrl: toProtectedPrivateUrl(candidate.characterCertificateUrl, 'candidate-documents') || '',
+      quotaCertificateUrl: toProtectedPrivateUrl(candidate.quotaCertificateUrl, 'candidate-documents') || '',
+      documents: (candidate.documents || []).map((d: any) => ({
+        ...d,
+        fileUrl: toProtectedPrivateUrl(d.fileUrl, 'candidate-documents') || d.fileUrl,
+      })),
+      applications: (candidate.applications || []).map((a: any) => ({
+        ...a,
+        applicantCopyPdfUrl: toProtectedPrivateUrl(a.applicantCopyPdfUrl, 'applicant-copies') || a.applicantCopyPdfUrl,
+        admitCardUrl: toProtectedPrivateUrl(a.admitCardUrl, 'applicant-copies') || a.admitCardUrl,
+      })),
       education: mappedEducation,
       notifications,
       totalSpent,
@@ -512,6 +549,10 @@ export const adminService = {
               quota: true,
               isVerified: true,
               status: true,
+              photoUrl: true,
+              avatarUrl: true,
+              signatureUrl: true,
+              educations: { orderBy: { passingYear: 'desc' } },
             },
           },
           job: { select: { id: true, title: true, titleBn: true, organization: true } },
@@ -530,25 +571,56 @@ export const adminService = {
     };
 
     return {
-      applications: applications.map((a: any) => ({
-        ...a,
-        status: normalizeAppStatus(a.status),
-        rawStatus: a.status,
-        teleTalkTrackingId: a.teletalkUserId || '',
-        candidateName: a.candidate?.name || a.candidate?.nameBn || 'প্রার্থী',
-        candidatePhone: a.candidate?.phone || '',
-        candidateEmail: a.candidate?.email || '',
-        candidateDistrict: a.candidate?.district || 'ঢাকা',
-        jobTitle: a.job?.title || a.job?.titleBn || 'চাকরির বিজ্ঞপ্তি',
-        organization: a.job?.organization || '',
-        postName: a.positionName || 'পদবী',
-        totalAmount: Number(a.totalPaid ?? (Number(a.govtFee || 0) + Number(a.serviceFee || 0))),
-        trxId: a.transactionId || '',
-        date: a.submittedAt ? new Date(a.submittedAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-        govtFee: Number(a.govtFee),
-        serviceFee: Number(a.serviceFee),
-        totalPaid: Number(a.totalPaid),
-      })),
+      applications: applications.map((a: any) => {
+        const createdIso = a.submittedAt
+          ? new Date(a.submittedAt).toISOString()
+          : a.updatedAt
+          ? new Date(a.updatedAt).toISOString()
+          : new Date().toISOString();
+        const mappedEdus = (a.candidate?.educations || []).map((e: any) => ({
+          ...e,
+          degree: e.examTitle || e.level,
+          subject: e.groupMajor || '',
+          boardOrUniversity: e.boardUniversity || e.institute || '',
+        }));
+        const safeCandidateObj = a.candidate
+          ? {
+              ...a.candidate,
+              photoUrl: toProtectedPrivateUrl(a.candidate.photoUrl || a.candidate.avatarUrl, 'candidate-documents') || '',
+              avatarUrl: toProtectedPrivateUrl(a.candidate.avatarUrl || a.candidate.photoUrl, 'candidate-documents') || '',
+              signatureUrl: toProtectedPrivateUrl(a.candidate.signatureUrl, 'candidate-documents') || '',
+              educations: mappedEdus,
+              education: mappedEdus,
+            }
+          : null;
+        return {
+          ...a,
+          candidate: safeCandidateObj,
+          educations: mappedEdus,
+          education: mappedEdus,
+          rollNumber: a.rollNumber || '',
+          applicantCopyPdfUrl: toProtectedPrivateUrl(a.applicantCopyPdfUrl, 'applicant-copies') || a.applicantCopyPdfUrl,
+          admitCardUrl: toProtectedPrivateUrl(a.admitCardUrl, 'applicant-copies') || a.admitCardUrl,
+          status: normalizeAppStatus(a.status),
+          rawStatus: a.status,
+          teleTalkTrackingId: a.teletalkUserId || '',
+          candidateName: a.candidate?.name || a.candidate?.nameBn || 'প্রার্থী',
+          candidatePhone: a.candidate?.phone || '',
+          candidateEmail: a.candidate?.email || '',
+          candidateDistrict: a.candidate?.district || 'ঢাকা',
+          jobTitle: a.job?.title || a.job?.titleBn || 'চাকরির বিজ্ঞপ্তি',
+          organization: a.job?.organization || '',
+          postName: a.positionName || 'পদবী',
+          totalAmount: Number(a.totalPaid ?? (Number(a.govtFee || 0) + Number(a.serviceFee || 0))),
+          trxId: a.transactionId || '',
+          createdAt: createdIso,
+          submittedAt: createdIso,
+          date: createdIso.split('T')[0],
+          govtFee: Number(a.govtFee),
+          serviceFee: Number(a.serviceFee),
+          totalPaid: Number(a.totalPaid),
+        };
+      }),
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
   },
@@ -849,10 +921,48 @@ export const adminService = {
       'documentsRequired', 'selectionProcess', 'faqItems', 'smsPrefix',
       'smsFormat', 'feeRange', 'applicationStartDate', 'applicationStartTime',
       'deadlineTime', 'feePaymentDeadline', 'referenceNumber', 'quotaRules',
+      'jobType', 'jobLocation', 'eligibleDistricts', 'submissionChannel',
+      'externalApplyUrl', 'experience',
     ];
     for (const mf of metaFields) {
       if (data[mf] !== undefined) baseInstructions[mf] = data[mf];
     }
+
+    if (data.jobType !== undefined) eligibility.jobType = String(data.jobType).toUpperCase();
+    if (data.jobLocation !== undefined) eligibility.jobLocation = data.jobLocation;
+    if (data.eligibleDistricts !== undefined) eligibility.eligibleDistricts = data.eligibleDistricts;
+    if (data.submissionChannel !== undefined) eligibility.submissionChannel = data.submissionChannel;
+    if (data.externalApplyUrl !== undefined) eligibility.externalApplyUrl = data.externalApplyUrl;
+    if (data.experience !== undefined) eligibility.experience = data.experience;
+
+    const syncedPositions = Array.isArray(data.positions) && data.positions.length > 0
+      ? data.positions.map((p: any, idx: number) =>
+          idx === 0
+            ? {
+                ...p,
+                govtFee: p?.govtFee !== undefined ? Number(p.govtFee) : Number(officialFee || 0),
+                serviceCharge: p?.serviceCharge !== undefined ? Number(p.serviceCharge) : Number(serviceFee || 50),
+                serviceFee: p?.serviceFee !== undefined ? Number(p.serviceFee) : Number(serviceFee || 50),
+              }
+            : p
+        )
+      : [
+          {
+            name: data.title,
+            title: data.title,
+            posts: totalPositions,
+            salary: data.salary || 'নিয়ম অনুযায়ী',
+            grade: data.grade || 'গ্রেড',
+            govtFee: Number(officialFee) || 0,
+            serviceCharge: Number(serviceFee) || 50,
+            serviceFee: Number(serviceFee) || 50,
+            minEducation: data.minEducation || 'স্নাতক',
+          },
+        ];
+    const resolvedCreateOfficialFee =
+      officialFee !== undefined ? Number(officialFee) : Number(syncedPositions[0]?.govtFee || 0);
+    const resolvedCreateServiceFee =
+      serviceFee !== undefined ? Number(serviceFee) : Number(syncedPositions[0]?.serviceCharge ?? syncedPositions[0]?.serviceFee ?? 50);
 
     const rawOrgName = typeof data.organization === 'string' ? data.organization.trim() : '';
     const resolvedOrgSlug = await resolveOrCreateOrganizationSlug(rawOrgName, data.organizationSlug, data.category);
@@ -868,21 +978,12 @@ export const adminService = {
         categoryId,
         deadline,
         totalPositions,
-        officialFee,
-        serviceFee,
+        officialFee: resolvedCreateOfficialFee,
+        serviceFee: resolvedCreateServiceFee,
         sourceUrl,
         officialPdfUrl,
         bannerUrl: data.bannerUrl || data.circularImage || null,
-        positions: Array.isArray(data.positions) && data.positions.length > 0 ? data.positions : [
-          {
-            name: data.title,
-            posts: totalPositions,
-            salary: data.salary || 'নিয়ম অনুযায়ী',
-            grade: data.grade || 'গ্রেড',
-            govtFee: Number(officialFee) || 200,
-            minEducation: data.minEducation || 'স্নাতক',
-          }
-        ],
+        positions: syncedPositions,
         eligibility,
         instructions: Object.keys(baseInstructions).length > 0 ? baseInstructions : null,
         status: normalizeJobStatus(data.status) || JobStatus.PUBLISHED,
@@ -997,6 +1098,12 @@ export const adminService = {
       data.maxAge !== undefined ||
       data.ageCutOffDate !== undefined ||
       data.allowThirdDivision !== undefined ||
+      data.jobType !== undefined ||
+      data.jobLocation !== undefined ||
+      data.eligibleDistricts !== undefined ||
+      data.submissionChannel !== undefined ||
+      data.externalApplyUrl !== undefined ||
+      data.experience !== undefined ||
       updatePayload.officialFee !== undefined ||
       updatePayload.serviceFee !== undefined ||
       Array.isArray(data.positions)
@@ -1017,6 +1124,12 @@ export const adminService = {
       if (typeof data.minEducation === 'string' && data.minEducation.trim() !== '') nextElig.education = data.minEducation.trim();
       if (typeof data.salary === 'string' && data.salary.trim() !== '') nextElig.salary = data.salary.trim();
       if (typeof data.districts === 'string' && data.districts.trim() !== '') nextElig.districts = data.districts.trim();
+      if (data.jobType !== undefined) nextElig.jobType = String(data.jobType).toUpperCase();
+      if (data.jobLocation !== undefined) nextElig.jobLocation = data.jobLocation;
+      if (data.eligibleDistricts !== undefined) nextElig.eligibleDistricts = data.eligibleDistricts;
+      if (data.submissionChannel !== undefined) nextElig.submissionChannel = data.submissionChannel;
+      if (data.externalApplyUrl !== undefined) nextElig.externalApplyUrl = data.externalApplyUrl;
+      if (data.experience !== undefined) nextElig.experience = data.experience;
       if (hasValidNum(data.minAge)) nextElig.minAge = Number(data.minAge);
       if (hasValidNum(data.maxAge)) nextElig.maxAge = Number(data.maxAge);
       if (data.ageCutOffDate !== undefined) nextElig.ageCutOffDate = data.ageCutOffDate;
@@ -1087,6 +1200,8 @@ export const adminService = {
       'documentsRequired', 'selectionProcess', 'faqItems', 'smsPrefix',
       'smsFormat', 'feeRange', 'applicationStartDate', 'applicationStartTime',
       'deadlineTime', 'feePaymentDeadline', 'referenceNumber', 'quotaRules',
+      'jobType', 'jobLocation', 'eligibleDistricts', 'submissionChannel',
+      'externalApplyUrl', 'experience',
     ];
     let hasMetaUpdate = Object.keys(incomingInstrObj).length > 0;
     for (const mf of metaFields) {
