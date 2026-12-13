@@ -6,6 +6,7 @@ import { bcryptUtils } from '../../utils/bcrypt';
 import { jwtUtils } from '../../utils/jwt';
 import { emailUtils } from '../../utils/email';
 import { env } from '../../config/env';
+import { toProtectedPrivateUrl } from '../../utils/r2Storage';
 import { ISignUpPayload, ILoginPayload, IVerifyOtpPayload, IAuthResponse } from './auth.interface';
 import { OtpType, UserRole, UserStatus } from '../../../generated/prisma';
 
@@ -479,7 +480,24 @@ export const authService = {
     }
 
     const { passwordHash: _, ...safeCandidate } = candidate;
-    return safeCandidate;
+    return {
+      ...safeCandidate,
+      photoUrl: toProtectedPrivateUrl(safeCandidate.photoUrl || safeCandidate.avatarUrl, 'candidate-documents') || safeCandidate.photoUrl,
+      avatarUrl: toProtectedPrivateUrl(safeCandidate.avatarUrl || safeCandidate.photoUrl, 'candidate-documents') || safeCandidate.avatarUrl,
+      signatureUrl: toProtectedPrivateUrl(safeCandidate.signatureUrl, 'candidate-documents') || safeCandidate.signatureUrl,
+      nidFrontUrl: toProtectedPrivateUrl(safeCandidate.nidFrontUrl, 'candidate-documents') || safeCandidate.nidFrontUrl,
+      nidBackUrl: toProtectedPrivateUrl(safeCandidate.nidBackUrl, 'candidate-documents') || safeCandidate.nidBackUrl,
+      fatherNidUrl: toProtectedPrivateUrl(safeCandidate.fatherNidUrl, 'candidate-documents') || safeCandidate.fatherNidUrl,
+      motherNidUrl: toProtectedPrivateUrl(safeCandidate.motherNidUrl, 'candidate-documents') || safeCandidate.motherNidUrl,
+      nagorikCertificateUrl: toProtectedPrivateUrl(safeCandidate.nagorikCertificateUrl, 'candidate-documents') || safeCandidate.nagorikCertificateUrl,
+      birthCertificateUrl: toProtectedPrivateUrl(safeCandidate.birthCertificateUrl, 'candidate-documents') || safeCandidate.birthCertificateUrl,
+      characterCertificateUrl: toProtectedPrivateUrl(safeCandidate.characterCertificateUrl, 'candidate-documents') || safeCandidate.characterCertificateUrl,
+      quotaCertificateUrl: toProtectedPrivateUrl(safeCandidate.quotaCertificateUrl, 'candidate-documents') || safeCandidate.quotaCertificateUrl,
+      documents: (safeCandidate.documents || []).map((d: any) => ({
+        ...d,
+        fileUrl: toProtectedPrivateUrl(d.fileUrl, 'candidate-documents') || d.fileUrl,
+      })),
+    };
   },
 
   logout: async (refreshToken?: string) => {
