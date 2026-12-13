@@ -227,7 +227,9 @@ export function evaluatePositionEligibility(
     titleBn?: string | null;
     deadline?: Date | string | null;
     eligibility?: any;
+    instructions?: any;
     positions?: any;
+    category?: { slug?: string | null } | null;
   },
   positionIndex = 0,
   options: { requireProfileFields?: boolean } = {}
@@ -278,11 +280,18 @@ export function evaluatePositionEligibility(
     reasons.push(`বয়স সীমা ${minAge}-${maxAge} বছর; আপনার বয়স ${age.years} বছর ${age.months} মাস।`);
   }
 
-  // 3. District check
-  const distCheck = isDistrictEligible(
-    candidate.district,
-    pos?.districts || jobEligibility.districts || jobEligibility.district
-  );
+  // 3. District check (separate jobLocation from eligibleDistricts; PRIVATE jobs default to all districts unless eligibleDistricts is explicitly set)
+  const jobInstr = (job.instructions as Record<string, any>) || {};
+  const catSlug = String(job.category?.slug || '').toLowerCase();
+  const isPrivateJob =
+    String(jobEligibility.jobType || jobInstr.jobType || '').toUpperCase() === 'PRIVATE' ||
+    catSlug === 'private' ||
+    catSlug === 'private-jobs';
+  const rawEligibleDistricts =
+    pos?.eligibleDistricts ||
+    jobEligibility.eligibleDistricts ||
+    (isPrivateJob ? '' : (pos?.districts || jobEligibility.districts || jobEligibility.district));
+  const distCheck = isDistrictEligible(candidate.district, rawEligibleDistricts);
   if (!distCheck.eligible) {
     if (options.requireProfileFields || candidate.district) {
       eligible = false;
