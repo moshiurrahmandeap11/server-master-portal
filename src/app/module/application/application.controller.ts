@@ -37,6 +37,7 @@ export const applicationController = {
       applications: result.applications,
       totalApplications: result.totalApplications,
       totalSpent: result.totalSpent,
+      examClashes: result.examClashes,
       meta: result.meta,
       data: result.applications,
     });
@@ -62,6 +63,51 @@ export const applicationController = {
       success: true,
       message: 'আবেদন তথ্য সফলভাবে আপডেট হয়েছে।',
       application: result,
+      data: result,
+    });
+  }),
+
+  getExamClashes: catchAsync(async (req: Request, res: Response) => {
+    const clashes = await applicationService.getExamClashes(req.user!.candidateId);
+    return res.status(200).json({
+      httpStatusCode: status.OK,
+      success: true,
+      clashes,
+      examClashes: clashes,
+      data: clashes,
+    });
+  }),
+
+  getApplicationMessages: catchAsync(async (req: Request, res: Response) => {
+    const result = await applicationService.getApplicationMessages(req.user, req.params.id);
+    return res.status(200).json({
+      httpStatusCode: status.OK,
+      success: true,
+      ...result,
+      data: result,
+    });
+  }),
+
+  postApplicationMessage: catchAsync(async (req: Request, res: Response) => {
+    const result = await applicationService.postApplicationMessage(req.user, req.params.id, req.body);
+    return res.status(201).json({
+      httpStatusCode: status.CREATED,
+      success: true,
+      ...result,
+      data: result,
+    });
+  }),
+
+  getApplicationInvoice: catchAsync(async (req: Request, res: Response) => {
+    const result = await applicationService.getApplicationInvoice(req.user, req.params.id);
+    if (String(req.query.format || '').toLowerCase() === 'html') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.status(200).send(result.invoiceHtml);
+    }
+    return res.status(200).json({
+      httpStatusCode: status.OK,
+      success: true,
+      ...result,
       data: result,
     });
   }),
