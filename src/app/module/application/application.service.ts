@@ -6,6 +6,7 @@ import { ICreateApplicationPayload } from './application.interface';
 import { ApplicationStatus, DiscountType, TransactionType, TransactionStatus, JobStatus } from '../../../generated/prisma';
 import { sendEmailSafely } from '../../utils/mailer';
 import { evaluatePositionEligibility } from '../../utils/eligibility';
+import { toProtectedPrivateUrl } from '../../utils/r2Storage';
 
 export const applicationService = {
   createApplication: async (candidateId: string, payload: ICreateApplicationPayload) => {
@@ -61,12 +62,21 @@ export const applicationService = {
     const isWalletPayment = (payload.paymentMethod || '').toLowerCase() === 'wallet';
     const useWalletSplit = Boolean(payload.useWalletSplit);
 
-    // Strictly derive fees server-side from JobCircular DB record (supporting position/job custom serviceCharge)
-    const govtFee = Math.max(0, Number(selectedPos?.govtFee ?? job.officialFee ?? 0));
-    const originalServiceFee = Math.max(
-      0,
-      Number(selectedPos?.serviceCharge ?? selectedPos?.serviceFee ?? (job as any).serviceCharge ?? job.serviceFee ?? 50),
+    // Strictly derive fees server-side from JobCircular DB record (supporting private assisted ৳30-৳50 & position custom serviceCharge)
+    const jobEligObj = (job.eligibility as Record<string, any>) || {};
+    const jobInstrObj = (job.instructions as Record<string, any>) || {};
+    const isPrivateJob =
+      String(jobEligObj.jobType || jobInstrObj.jobType || '').toUpperCase() === 'PRIVATE' ||
+      payload.submissionChannel === 'assisted';
+    const govtFee = isPrivateJob
+      ? Math.max(0, Number(selectedPos?.govtFee ?? 0))
+      : Math.max(0, Number(selectedPos?.govtFee ?? job.officialFee ?? 0));
+    const rawServiceFee = Number(
+      selectedPos?.serviceCharge ?? selectedPos?.serviceFee ?? (job as any).serviceCharge ?? job.serviceFee ?? (isPrivateJob ? 30 : 50)
     );
+    const originalServiceFee = isPrivateJob && payload.submissionChannel === 'assisted'
+      ? Math.max(30, Math.min(50, Number.isFinite(rawServiceFee) && rawServiceFee > 0 ? rawServiceFee : 30))
+      : Math.max(0, rawServiceFee);
 
     const trackingNumber = `CS-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
     const applicationId = `APP-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
@@ -412,6 +422,8 @@ export const applicationService = {
         'নির্ধারিত পদ';
       return {
         ...a,
+        applicantCopyPdfUrl: toProtectedPrivateUrl(a.applicantCopyPdfUrl, 'applicant-copies') || a.applicantCopyPdfUrl,
+        admitCardUrl: toProtectedPrivateUrl(a.admitCardUrl, 'applicant-copies') || a.admitCardUrl,
         status: normalizeAppStatus(a.status),
         rawStatus: a.status,
         postName: resolvedPostName,
@@ -434,10 +446,13 @@ export const applicationService = {
       };
     });
 
+    const examClashes = await applicationService.getExamClashes(candidateId);
+
     return {
       applications: mapped,
       totalApplications: total,
       totalSpent,
+      examClashes,
       meta: {
         page,
         limit,
@@ -529,17 +544,195 @@ export const applicationService = {
       where: { id: existing.id },
       data: {
         ...(nextStatus ? { status: nextStatus } : {}),
-        applicantCopyPdfUrl: payload.applicantCopyPdfUrl || existing.applicantCopyPdfUrl,
+        applicantCopyPdfUrl: payload.sentProofUrl || payload.applicantCopyPdfUrl || existing.applicantCopyPdfUrl,
         admitCardUrl: payload.admitCardUrl || existing.admitCardUrl,
         operatorNotes: payload.notes || payload.operatorNotes || existing.operatorNotes,
         teletalkUserId: payload.teletalkUserId || payload.teleTalkTrackingId || existing.teletalkUserId,
         teleTalkPassword: payload.teleTalkPassword || existing.teleTalkPassword,
-        corporateTrackingId: payload.corporateTrackingId || existing.corporateTrackingId,
+        corporateTrackingId: payload.bccEmail || payload.corporateTrackingId || existing.corporateTrackingId,
         rollNumber: payload.rollNumber || existing.rollNumber,
         statusHistory: existingHistory,
       },
     });
 
     return updated;
+  },
+
+  getExamClashes: async (candidateId: string) => {
+    const apps = await prisma.applicationRequest.findMany({
+      where: {
+        candidateId,
+        status: {
+          in: [
+            ApplicationStatus.PENDING,
+            ApplicationStatus.PROCESSING,
+            ApplicationStatus.PAYMENT_COMPLETED,
+            ApplicationStatus.COMPLETED,
+          ],
+        },
+      },
+      include: {
+        job: {
+          select: {
+            id: true,
+            title: true,
+            titleBn: true,
+            organization: true,
+            eligibility: true,
+            instructions: true,
+            examNotices: {
+              select: { examDate: true, title: true },
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+            },
+          },
+        },
+      },
+    });
+
+    const byDate = new Map<string, any[]>();
+    for (const app of apps) {
+      const elig = (app.job?.eligibility as Record<string, any>) || {};
+      const instr = (app.job?.instructions as Record<string, any>) || {};
+      const rawDate =
+        app.job?.examNotices?.[0]?.examDate ||
+        instr.examDate ||
+        elig.examDate ||
+        null;
+      if (!rawDate) continue;
+      const d = new Date(rawDate);
+      if (isNaN(d.getTime())) continue;
+      const dateKey = d.toISOString().split('T')[0];
+      const list = byDate.get(dateKey) || [];
+      list.push({
+        applicationId: app.id,
+        trackingNumber: app.trackingNumber,
+        jobId: app.jobId,
+        jobTitle: app.job?.titleBn || app.job?.title || app.positionName,
+        organization: app.job?.organization || '',
+        positionName: app.positionName,
+        examDate: dateKey,
+      });
+      byDate.set(dateKey, list);
+    }
+
+    const clashes: Array<{ date: string; count: number; applications: any[] }> = [];
+    for (const [date, list] of byDate.entries()) {
+      if (list.length >= 2) {
+        clashes.push({ date, count: list.length, applications: list });
+      }
+    }
+    return clashes;
+  },
+
+  getApplicationMessages: async (user: any, applicationId: string) => {
+    const isStaff = user?.role === 'ADMIN' || user?.role === 'OPERATOR';
+    const app = await prisma.applicationRequest.findFirst({
+      where: isStaff
+        ? { id: applicationId }
+        : { id: applicationId, candidateId: user?.candidateId || user?.id },
+      select: { id: true, trackingNumber: true, statusHistory: true },
+    });
+    if (!app) {
+      throw new AppError(status.NOT_FOUND, 'আবেদন খুঁজে পাওয়া যায়নি।');
+    }
+    const history = Array.isArray(app.statusHistory) ? (app.statusHistory as any[]) : [];
+    const messages = history.filter((item) => item && item.type === 'chat');
+    return { applicationId: app.id, trackingNumber: app.trackingNumber, messages };
+  },
+
+  postApplicationMessage: async (user: any, applicationId: string, payload: { message?: string; attachmentUrl?: string }) => {
+    const text = String(payload?.message || '').trim();
+    if (!text) {
+      throw new AppError(status.BAD_REQUEST, 'বার্তা খালি রাখা যাবে না।');
+    }
+    const isStaff = user?.role === 'ADMIN' || user?.role === 'OPERATOR';
+    const app = await prisma.applicationRequest.findFirst({
+      where: isStaff
+        ? { id: applicationId }
+        : { id: applicationId, candidateId: user?.candidateId || user?.id },
+      include: {
+        candidate: { select: { id: true, name: true } },
+      },
+    });
+    if (!app) {
+      throw new AppError(status.NOT_FOUND, 'আবেদন খুঁজে পাওয়া যায়নি।');
+    }
+
+    const history = Array.isArray(app.statusHistory) ? [...(app.statusHistory as any[])] : [];
+    const newMessage = {
+      type: 'chat',
+      id: `MSG-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+      senderId: user?.candidateId || user?.id || 'ADMIN',
+      senderRole: isStaff ? 'ADMIN' : 'CANDIDATE',
+      senderName: isStaff ? 'চাকরি সেবা সাপোর্ট' : app.candidate?.name || 'প্রার্থী',
+      message: text.slice(0, 2000),
+      ...(payload.attachmentUrl ? { attachmentUrl: String(payload.attachmentUrl) } : {}),
+      timestamp: new Date().toISOString(),
+    };
+    history.push(newMessage);
+
+    await prisma.applicationRequest.update({
+      where: { id: app.id },
+      data: { statusHistory: history },
+    });
+
+    if (isStaff) {
+      await prisma.notificationItem
+        .create({
+          data: {
+            id: `NOTIF-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+            candidateId: app.candidateId,
+            title: `আবেদন মেসেজ (${app.trackingNumber})`,
+            message: text.slice(0, 200),
+            type: 'info',
+            actionUrl: '/dashboard/applications',
+          },
+        })
+        .catch(() => {});
+    }
+
+    const messages = history.filter((item) => item && item.type === 'chat');
+    return { message: newMessage, messages };
+  },
+
+  getApplicationInvoice: async (user: any, applicationId: string) => {
+    const isStaff = user?.role === 'ADMIN' || user?.role === 'OPERATOR';
+    const app = await prisma.applicationRequest.findFirst({
+      where: isStaff
+        ? { id: applicationId }
+        : { id: applicationId, candidateId: user?.candidateId || user?.id },
+      include: {
+        job: { select: { title: true, titleBn: true, organization: true } },
+        candidate: { select: { name: true, nameBn: true, email: true, phone: true } },
+      },
+    });
+    if (!app) {
+      throw new AppError(status.NOT_FOUND, 'আবেদন খুঁজে পাওয়া যায়নি।');
+    }
+
+    const jobTitle = app.job?.titleBn || app.job?.title || app.positionName;
+    const invoiceHtml = `<!DOCTYPE html>
+<html lang="bn">
+<head><meta charset="utf-8"><title>ইনভয়েস - ${app.trackingNumber}</title>
+<style>body{font-family:sans-serif;max-width:720px;margin:24px auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;color:#0f172a}h1{font-size:20px;margin-bottom:4px}table{width:100%;border-collapse:collapse;margin-top:16px}td,th{padding:8px 12px;border-bottom:1px solid #e2e8f0;text-align:left}.total{font-weight:700;font-size:16px}</style>
+</head>
+<body>
+<h1>চাকরি সেবা — আবেদন ও পেমেন্ট রসিদ</h1>
+<p>ট্র্যাকিং নম্বর: <strong>${app.trackingNumber}</strong> | তারিখ: ${new Date(app.submittedAt).toLocaleDateString('bn-BD')}</p>
+<table>
+  <tr><th>প্রার্থীর নাম</th><td>${app.candidate?.nameBn || app.candidate?.name || 'প্রার্থী'} (${app.candidate?.phone || ''})</td></tr>
+  <tr><th>প্রতিষ্ঠান ও পদ</th><td>${app.job?.organization || ''} — ${jobTitle} (${app.positionName})</td></tr>
+  <tr><th>স্ট্যাটাস</th><td>${app.status}</td></tr>
+  ${app.rollNumber ? `<tr><th>রোল নম্বর</th><td><strong>${app.rollNumber}</strong></td></tr>` : ''}
+  ${app.teletalkUserId ? `<tr><th>টেলিটক ইউজার আইডি</th><td>${app.teletalkUserId}</td></tr>` : ''}
+  <tr><th>সরকারি ফি</th><td>৳${Number(app.govtFee)}</td></tr>
+  <tr><th>সার্ভিস চার্জ</th><td>৳${Number(app.serviceFee)}</td></tr>
+  <tr><th>ডিসকাউন্ট</th><td>-৳${Number(app.discount)}</td></tr>
+  <tr class="total"><th>মোট পরিশোধিত (${app.paymentMethod})</th><td>৳${Number(app.totalPaid)}</td></tr>
+</table>
+</body></html>`;
+
+    return { application: app, invoiceHtml };
   },
 };
