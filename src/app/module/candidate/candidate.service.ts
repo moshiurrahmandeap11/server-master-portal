@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { prisma } from '../../lib/prisma';
 import { env } from '../../config/env';
-import { DocumentType } from '../../../generated/prisma';
+import { DocumentType, TransactionStatus, TransactionType } from '../../../generated/prisma';
 import { geminiUtils } from '../../utils/gemini';
 import { uploadBufferToR2IfConfigured, toProtectedPrivateUrl } from '../../utils/r2Storage';
 import { sendEmailSafely } from '../../utils/mailer';
@@ -689,6 +689,11 @@ export const candidateService = {
         }
 
         const jobEligibility = (job.eligibility as any) || {};
+        const jobInstr = (job.instructions as any) || {};
+        const catSlugLower = String(job.category?.slug || '').toLowerCase();
+        const isPrivateJob =
+          String(jobEligibility.jobType || jobInstr.jobType || '').toUpperCase() === 'PRIVATE' ||
+          ['private', 'private-jobs', 'it', 'ngo', 'ngo-jobs'].includes(catSlugLower);
         const { minAge, maxAge: maxAllowed, isDepartmental, isSpecialQuota } = getCandidateAgeBounds(
           candidate as any,
           jobEligibility
@@ -704,8 +709,11 @@ export const candidateService = {
           if (tooYoung || tooOld) return null;
         }
 
-        // Strict district quota check
-        const rawJobDistrict = String(jobEligibility.districts || jobEligibility.district || 'সকল জেলা').trim();
+        // Strict district quota check (PRIVATE jobs default to all districts unless eligibleDistricts is explicitly set)
+        const rawJobDistrict = String(
+          jobEligibility.eligibleDistricts ||
+          (isPrivateJob ? 'সকল জেলা' : (jobEligibility.districts || jobEligibility.district || 'সকল জেলা'))
+        ).trim();
         const jobDistricts = rawJobDistrict.toLowerCase();
         const isAllDistricts = !jobDistricts || jobDistricts.includes('সকল') || jobDistricts.includes('সব') || jobDistricts.includes('সমগ্র') || jobDistricts.includes('all');
         if (!isAllDistricts && userDistrict && !jobDistricts.includes(userDistrict)) {
@@ -889,6 +897,20 @@ export const candidateService = {
             ? 'bg-amber-50 text-amber-700 border-amber-200'
             : 'bg-slate-100 text-slate-700 border-slate-200';
 
+        const sanitizeRecGrade = (val: unknown) => {
+          const s = String(val || '').trim();
+          return !s || /\?{2,}/.test(s) ? 'সরকারি গ্রেড' : s;
+        };
+        const resolvedGrade = sanitizeRecGrade(firstPos.grade || firstPos.salaryGrade || jobEligibility.grade);
+        const officialFeeNum = Number(job.officialFee || 0);
+        const serviceFeeNum = Number(job.serviceFee || 50);
+        const resolvedFeeRange = String(
+          jobInstr.feeRange || (officialFeeNum > 0 ? `৳${officialFeeNum}` : 'বিনামূল্যে / বিজ্ঞপ্তি অনুযায়ী')
+        );
+        const resolvedJobLocation = String(
+          jobEligibility.jobLocation || jobInstr.jobLocation || jobEligibility.districts || 'বাংলাদেশ'
+        );
+
         const flatJob = {
           ...job,
           id: job.id,
@@ -897,15 +919,25 @@ export const candidateService = {
           organization: job.organization,
           category: catSlug,
           categoryLabel: catLabel,
+          jobType: isPrivateJob ? 'PRIVATE' : 'GOVERNMENT',
+          jobLocation: resolvedJobLocation,
+          eligibleDistricts: rawJobDistrict || 'সকল জেলা',
           districts: rawJobDistrict || 'সকল জেলা',
+          submissionChannel: jobInstr.submissionChannel || jobEligibility.submissionChannel || (isPrivateJob ? 'external' : 'teletalk'),
+          externalApplyUrl: jobInstr.externalApplyUrl || jobEligibility.externalApplyUrl || job.sourceUrl || '',
+          experience: jobInstr.experience || jobEligibility.experience || '',
           deadline: deadlineStr,
           daysRemaining,
-          officialFee: Number(job.officialFee),
-          govtFee: Number(job.officialFee),
-          serviceFee: Number(job.serviceFee),
+          officialFee: officialFeeNum,
+          govtFee: officialFeeNum,
+          serviceFee: serviceFeeNum,
+          serviceCharge: serviceFeeNum,
+          feeRange: resolvedFeeRange,
           vacancy: job.totalPositions,
           totalPosts: job.totalPositions,
-          salaryGrade: firstPos.salaryGrade || firstPos.grade || 'গ্রেড অনুযায়ী',
+          grade: resolvedGrade,
+          salaryGrade: resolvedGrade,
+          positions: positionsArr,
           minAge,
           maxAge: maxAllowed,
           ageLimitBadgeBn: isDepartmental
@@ -1238,5 +1270,141 @@ export const candidateService = {
       parsed,
       documentUrl: savedDocUrl,
     };
+  },
+
+  getReferralInfo: async (candidateId: string) => {
+    const candidate = await prisma.candidate.findUnique({
+      where: { id: candidateId },
+      select: { id: true, username: true, careerPreferences: true },
+    });
+    if (!candidate) throw new AppError(status.NOT_FOUND, 'প্রার্থী অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।');
+
+    const prefs = (candidate.careerPreferences as Record<string, any>) || {};
+    const existingRef = (prefs.referral as Record<string, any>) || {};
+    const referralCode =
+      existingRef.code ||
+      `CS-${String(candidate.username || candidate.id.slice(-6)).replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8)}`;
+
+    if (!existingRef.code) {
+      await prisma.candidate
+        .update({
+          where: { id: candidateId },
+          data: {
+            careerPreferences: {
+              ...prefs,
+              referral: { ...existingRef, code: referralCode },
+            },
+          },
+        })
+        .catch(() => {});
+    }
+
+    const referrals = Array.isArray(existingRef.referrals) ? existingRef.referrals : [];
+    const totalEarned = Number(existingRef.totalEarned || 0);
+
+    return {
+      referralCode,
+      bonusPerReferral: 25,
+      totalReferred: referrals.length,
+      totalEarned,
+      referredBy: existingRef.referredBy || null,
+      referrals,
+    };
+  },
+
+  applyReferralCode: async (candidateId: string, rawCode: string) => {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!code) throw new AppError(status.BAD_REQUEST, 'রেফারেল কোড প্রদান করুন।');
+
+    const candidate = await prisma.candidate.findUnique({
+      where: { id: candidateId },
+      select: { id: true, name: true, username: true, careerPreferences: true },
+    });
+    if (!candidate) throw new AppError(status.NOT_FOUND, 'প্রার্থী অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।');
+
+    const myPrefs = (candidate.careerPreferences as Record<string, any>) || {};
+    const myRef = (myPrefs.referral as Record<string, any>) || {};
+    if (myRef.referredBy) {
+      throw new AppError(status.CONFLICT, 'আপনি ইতিমধ্যে একটি রেফারেল কোড ব্যবহার করেছেন।');
+    }
+
+    const allCandidates = await prisma.candidate.findMany({
+      where: { id: { not: candidateId }, status: 'ACTIVE' },
+      select: { id: true, name: true, username: true, careerPreferences: true },
+      take: 2000,
+    });
+    const referrer = allCandidates.find((c) => {
+      const cRefCode = (c.careerPreferences as any)?.referral?.code;
+      const fallbackCode = `CS-${String(c.username || c.id.slice(-6)).replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 8)}`;
+      return String(cRefCode || fallbackCode).toUpperCase() === code;
+    });
+
+    if (!referrer) {
+      throw new AppError(status.NOT_FOUND, 'বৈধ রেফারেল কোড খুঁজে পাওয়া যায়নি।');
+    }
+
+    const bonusAmount = 25;
+    await prisma.$transaction(async (tx) => {
+      // Credit candidate
+      await tx.candidate.update({
+        where: { id: candidateId },
+        data: {
+          walletBalance: { increment: bonusAmount },
+          careerPreferences: {
+            ...myPrefs,
+            referral: { ...myRef, referredBy: referrer.id, referredCode: code, appliedAt: new Date().toISOString() },
+          },
+        },
+      });
+      await tx.walletTransaction.create({
+        data: {
+          id: `TRX-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+          candidateId,
+          amount: bonusAmount,
+          type: TransactionType.CASHBACK,
+          method: 'referral',
+          trxId: `REF-JOIN-${candidateId.slice(-6)}-${Date.now()}`,
+          status: TransactionStatus.COMPLETED,
+          description: `রেফারেল কোড (${code}) ব্যবহারে ৳${bonusAmount} বোনাস`,
+        },
+      });
+
+      // Credit referrer
+      const refPrefs = (referrer.careerPreferences as Record<string, any>) || {};
+      const refObj = (refPrefs.referral as Record<string, any>) || {};
+      const prevRefs = Array.isArray(refObj.referrals) ? refObj.referrals : [];
+      await tx.candidate.update({
+        where: { id: referrer.id },
+        data: {
+          walletBalance: { increment: bonusAmount },
+          careerPreferences: {
+            ...refPrefs,
+            referral: {
+              ...refObj,
+              code,
+              totalEarned: Number(refObj.totalEarned || 0) + bonusAmount,
+              referrals: [
+                ...prevRefs,
+                { candidateId, name: candidate.name, bonus: bonusAmount, date: new Date().toISOString() },
+              ],
+            },
+          },
+        },
+      });
+      await tx.walletTransaction.create({
+        data: {
+          id: `TRX-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+          candidateId: referrer.id,
+          amount: bonusAmount,
+          type: TransactionType.CASHBACK,
+          method: 'referral',
+          trxId: `REF-BONUS-${referrer.id.slice(-6)}-${Date.now()}`,
+          status: TransactionStatus.COMPLETED,
+          description: `${candidate.name} আপনার রেফারেল কোড ব্যবহার করায় ৳${bonusAmount} বোনাস`,
+        },
+      });
+    });
+
+    return { success: true, bonusAmount, referredBy: referrer.name, code };
   },
 };
