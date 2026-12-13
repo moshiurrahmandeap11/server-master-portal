@@ -25,7 +25,7 @@ const isAdminScopeRequest = (req: Request): boolean => {
 
 const isUploadOrDownloadRoute = (req: Request): boolean => {
   const p = req.originalUrl || req.path || '';
-  return /^\/(?:api\/)?(?:uploads\/|v1\/download|download)/.test(p);
+  return /^\/(?:api\/)?(?:v1\/)?(?:uploads\/|download|applications\/[^/]+\/(?:messages|invoice))/.test(p);
 };
 
 const verifyTokenAndAccount = async (token: string) => {
