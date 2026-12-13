@@ -79,7 +79,8 @@ export const applicationController = {
   }),
 
   getApplicationMessages: catchAsync(async (req: Request, res: Response) => {
-    const result = await applicationService.getApplicationMessages(req.user, req.params.id);
+    const actor = (req as any).adminUser || req.user;
+    const result = await applicationService.getApplicationMessages(actor, req.params.id);
     return res.status(200).json({
       httpStatusCode: status.OK,
       success: true,
@@ -89,7 +90,8 @@ export const applicationController = {
   }),
 
   postApplicationMessage: catchAsync(async (req: Request, res: Response) => {
-    const result = await applicationService.postApplicationMessage(req.user, req.params.id, req.body);
+    const actor = (req as any).adminUser || req.user;
+    const result = await applicationService.postApplicationMessage(actor, req.params.id, req.body);
     return res.status(201).json({
       httpStatusCode: status.CREATED,
       success: true,
@@ -99,7 +101,8 @@ export const applicationController = {
   }),
 
   getApplicationInvoice: catchAsync(async (req: Request, res: Response) => {
-    const result = await applicationService.getApplicationInvoice(req.user, req.params.id);
+    const actor = (req as any).adminUser || req.user;
+    const result = await applicationService.getApplicationInvoice(actor, req.params.id);
     if (String(req.query.format || '').toLowerCase() === 'html') {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       return res.status(200).send(result.invoiceHtml);
