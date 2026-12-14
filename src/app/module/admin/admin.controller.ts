@@ -24,8 +24,9 @@ export const adminController = {
     const page = Number(req.query.page) || 1;
     const limit = Number(req.query.limit) || 50;
     const search = (req.query.search as string) || '';
+    const quota = (req.query.quota as string) || '';
 
-    const result = await adminService.getAllCandidates(page, limit, search);
+    const result = await adminService.getAllCandidates(page, limit, search, quota);
 
     return res.status(200).json({
       success: true,
