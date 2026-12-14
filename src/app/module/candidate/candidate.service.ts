@@ -693,9 +693,15 @@ export const candidateService = {
         const jobEligibility = (job.eligibility as any) || {};
         const jobInstr = (job.instructions as any) || {};
         const catSlugLower = String(job.category?.slug || '').toLowerCase();
+        const catIdLower = String(job.category?.id || job.categoryId || '').toLowerCase();
+        const subChanLower = String(jobInstr.submissionChannel || jobEligibility.submissionChannel || '').toLowerCase();
         const isPrivateJob =
           String(jobEligibility.jobType || jobInstr.jobType || '').toUpperCase() === 'PRIVATE' ||
-          ['private', 'private-jobs', 'it', 'ngo', 'ngo-jobs'].includes(catSlugLower);
+          ['private', 'private-jobs', 'cat-private', 'it', 'cat-it', 'ngo', 'ngo-jobs', 'cat-ngo'].includes(catSlugLower) ||
+          ['private', 'private-jobs', 'cat-private', 'it', 'cat-it', 'ngo', 'ngo-jobs', 'cat-ngo'].includes(catIdLower) ||
+          ['external', 'assisted', 'email'].includes(subChanLower) ||
+          Boolean(jobInstr.externalApplyUrl || jobEligibility.externalApplyUrl) ||
+          /bdjobs\.com/i.test(String(job.sourceUrl || ''));
         const { minAge, maxAge: maxAllowed, isDepartmental, isSpecialQuota } = getCandidateAgeBounds(
           candidate as any,
           jobEligibility
@@ -744,6 +750,10 @@ export const candidateService = {
 
         if (positionsArr.length > 0 && eligiblePositions.length === 0) {
           return null;
+        }
+        if (positionsArr.length === 0) {
+          const singleEval = evaluatePositionEligibility(candidate as any, job, 0, { requireProfileFields: false });
+          if (!singleEval.eligible) return null;
         }
 
         const positionsEdu = (eligiblePositions.length > 0 ? eligiblePositions : positionsArr)
