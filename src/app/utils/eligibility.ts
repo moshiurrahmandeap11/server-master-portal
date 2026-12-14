@@ -126,7 +126,7 @@ export function isAgeWithinBounds(
 
 export function getRequiredEduRank(reqText: string): { rank: number; requiresMbbs: boolean } {
   const lower = String(reqText || '').toLowerCase().trim();
-  if (!lower || /(বিজ্ঞপ্তি|যেকোনো|any|সকল)/.test(lower)) {
+  if (!lower || /^(বিজ্ঞপ্তি|যেকোনো|any|সকল)/.test(lower)) {
     return { rank: 0, requiresMbbs: false };
   }
   if (/(mbbs|এমবিবিএস|bds|medical|মেডিকেল)/.test(lower)) {
@@ -135,10 +135,10 @@ export function getRequiredEduRank(reqText: string): { rank: number; requiresMbb
   if (/(মাস্টার্স|স্নাতকোত্তর|master|msc|m\.sc|mba|m\.com|kamil|কামিল)/.test(lower)) {
     return { rank: 4, requiresMbbs: false };
   }
-  if (/(স্নাতক|ডিগ্রি|honour|honors|graduate|bachelor|bsc|b\.sc|bba|bcom|ba\b|fazil|ফাজিল)/.test(lower)) {
+  if (/(স্নাতক|ডিগ্রি|অনার্স|honour|honors|graduate|graduation|bachelor|bsc|b\.sc|bba|bcom|ba\b|fazil|ফাজিল|9th\s*grade|grade[\s-]*9|৯ম\s*গ্রেড|বিসিএস|bcs|assistant\s*director|সহকারী\s*পরিচালক)/.test(lower)) {
     return { rank: 3, requiresMbbs: false };
   }
-  if (/(ডিপ্লোমা|diploma|এইচএসসি|hsc|উচ্চ মাধ্যমিক|আলিম|alim)/.test(lower)) {
+  if (/(ডিপ্লোমা|diploma|এইচএসসি|hsc|উচ্চ\s*মাধ্যমিক|আলিম|alim)/.test(lower)) {
     return { rank: 2, requiresMbbs: false };
   }
   if (/(এসএসসি|ssc|মাধ্যমিক|দাখিল|dakhil)/.test(lower)) {
@@ -226,15 +226,18 @@ export function evaluatePositionEligibility(
     title?: string | null;
     titleBn?: string | null;
     deadline?: Date | string | null;
+    sourceUrl?: string | null;
+    categoryId?: string | null;
     eligibility?: any;
     instructions?: any;
     positions?: any;
-    category?: { slug?: string | null } | null;
+    category?: { id?: string | null; slug?: string | null } | null;
   },
   positionIndex = 0,
   options: { requireProfileFields?: boolean } = {}
 ): PositionEligibilityResult {
   const jobEligibility = (job.eligibility as Record<string, any>) || {};
+  const jobInstr = (job.instructions as Record<string, any>) || {};
   const positionsArr = Array.isArray(job.positions) ? (job.positions as any[]) : [];
   const pos = positionsArr[positionIndex] || {};
   const posTitle = String(pos?.title || pos?.name || job.titleBn || job.title || 'নির্ধারিত পদ');
@@ -242,25 +245,28 @@ export function evaluatePositionEligibility(
   const reasons: string[] = [];
   let eligible = true;
 
-  // 1. Education check
-  const reqEduText = String(
-    pos?.minEducation || pos?.education || jobEligibility.minEducation || jobEligibility.education || ''
+  // 1. Education check (check position minEducation, job-level minEducation/minEducationLevel, and title/grade fallback)
+  const rawPosEdu = String(
+    pos?.minEducation || pos?.education || jobEligibility.minEducation || jobEligibility.minEducationLevel || jobEligibility.education || ''
   ).trim();
-  const { rank: reqRank, requiresMbbs } = getRequiredEduRank(reqEduText || `${posTitle}`);
+  const isGenericEdu = !rawPosEdu || /^(বিজ্ঞপ্তি|যেকোনো|any|সকল)/.test(rawPosEdu.toLowerCase());
+  const titleAndGradeContext = `${posTitle} ${pos?.grade || ''} ${job.titleBn || ''} ${job.title || ''} ${jobEligibility.grade || ''}`;
+  const reqEduText = isGenericEdu ? titleAndGradeContext : `${rawPosEdu} ${posTitle}`;
+  const { rank: reqRank, requiresMbbs } = getRequiredEduRank(reqEduText);
   const eduProfile = getCandidateEduProfile(candidate.educations || []);
 
   if (reqRank > 0 || requiresMbbs) {
     if (!candidate.educations || candidate.educations.length === 0) {
       if (options.requireProfileFields) {
         eligible = false;
-        reasons.push(`এই পদের জন্য ন্যূনতম শিক্ষাগত যোগ্যতা (${reqEduText || posTitle}) প্রোফাইলে যুক্ত করুন।`);
+        reasons.push(`এই পদের জন্য ন্যূনতম শিক্ষাগত যোগ্যতা (${rawPosEdu || posTitle}) প্রোফাইলে যুক্ত করুন।`);
       }
     } else if (requiresMbbs && !eduProfile.hasMbbs) {
       eligible = false;
-      reasons.push(`এই পদের জন্য MBBS/মেডিকেল ডিগ্রি প্রয়োজন (${reqEduText || posTitle})।`);
+      reasons.push(`এই পদের জন্য MBBS/মেডিকেল ডিগ্রি প্রয়োজন (${rawPosEdu || posTitle})।`);
     } else if (reqRank > 0 && eduProfile.maxRank < reqRank) {
       eligible = false;
-      reasons.push(`এই পদের জন্য ন্যূনতম শিক্ষাগত যোগ্যতা "${reqEduText || posTitle}" প্রয়োজন।`);
+      reasons.push(`এই পদের জন্য ন্যূনতম শিক্ষাগত যোগ্যতা "${rawPosEdu || posTitle}" প্রয়োজন।`);
     }
   }
 
@@ -281,12 +287,18 @@ export function evaluatePositionEligibility(
   }
 
   // 3. District check (separate jobLocation from eligibleDistricts; PRIVATE jobs default to all districts unless eligibleDistricts is explicitly set)
-  const jobInstr = (job.instructions as Record<string, any>) || {};
   const catSlug = String(job.category?.slug || '').toLowerCase();
+  const catId = String(job.category?.id || job.categoryId || '').toLowerCase();
+  const subChannel = String(jobInstr.submissionChannel || jobEligibility.submissionChannel || '').toLowerCase();
+  const extUrl = String(jobInstr.externalApplyUrl || jobEligibility.externalApplyUrl || '');
+  const srcUrl = String(job.sourceUrl || '');
   const isPrivateJob =
     String(jobEligibility.jobType || jobInstr.jobType || '').toUpperCase() === 'PRIVATE' ||
-    catSlug === 'private' ||
-    catSlug === 'private-jobs';
+    ['private', 'private-jobs', 'cat-private', 'it', 'cat-it', 'ngo', 'ngo-jobs', 'cat-ngo'].includes(catSlug) ||
+    ['private', 'private-jobs', 'cat-private', 'it', 'cat-it', 'ngo', 'ngo-jobs', 'cat-ngo'].includes(catId) ||
+    ['external', 'assisted', 'email'].includes(subChannel) ||
+    Boolean(extUrl) ||
+    /bdjobs\.com/i.test(srcUrl);
   const rawEligibleDistricts =
     pos?.eligibleDistricts ||
     jobEligibility.eligibleDistricts ||
@@ -302,7 +314,7 @@ export function evaluatePositionEligibility(
   return {
     positionIndex,
     title: posTitle,
-    minEducation: reqEduText || 'বিজ্ঞপ্তি অনুযায়ী',
+    minEducation: rawPosEdu || 'বিজ্ঞপ্তি অনুযায়ী',
     minAge,
     maxAge,
     eligible,
