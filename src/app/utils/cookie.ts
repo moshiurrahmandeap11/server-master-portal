@@ -66,12 +66,17 @@ export const CookieUtils = {
   },
 
   clearAuthCookies: (res: Response) => {
-    const cookieDomain = env.COOKIE_DOMAIN;
-    const baseOptions = { path: '/' };
-    const domainOptions = cookieDomain ? { path: '/', domain: cookieDomain } : undefined;
+    const { domain, ...hostOnlyOptions } = buildCookieOptions() as {
+      httpOnly: boolean;
+      secure: boolean;
+      sameSite: 'none' | 'lax';
+      path: string;
+      domain?: string;
+    };
+    const domainOptions = domain ? { ...hostOnlyOptions, domain } : undefined;
 
     for (const name of ['accessToken', 'cs_access_token', 'refreshToken', 'cs_refresh_token']) {
-      res.clearCookie(name, baseOptions);
+      res.clearCookie(name, hostOnlyOptions);
       if (domainOptions) {
         res.clearCookie(name, domainOptions);
       }
@@ -79,12 +84,17 @@ export const CookieUtils = {
   },
 
   clearAdminAuthCookies: (res: Response) => {
-    const cookieDomain = env.COOKIE_DOMAIN;
-    const baseOptions = { path: '/' };
-    const domainOptions = cookieDomain ? { path: '/', domain: cookieDomain } : undefined;
+    const { domain, ...hostOnlyOptions } = buildCookieOptions() as {
+      httpOnly: boolean;
+      secure: boolean;
+      sameSite: 'none' | 'lax';
+      path: string;
+      domain?: string;
+    };
+    const domainOptions = domain ? { ...hostOnlyOptions, domain } : undefined;
 
     for (const name of ['cs_admin_access_token', 'cs_admin_refresh_token']) {
-      res.clearCookie(name, baseOptions);
+      res.clearCookie(name, hostOnlyOptions);
       if (domainOptions) {
         res.clearCookie(name, domainOptions);
       }
