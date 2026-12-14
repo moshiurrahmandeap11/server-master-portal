@@ -3,6 +3,8 @@ import status from 'http-status';
 import { catchAsync } from '../../shared/catchAsync';
 import { authService } from './auth.service';
 import { CookieUtils } from '../../utils/cookie';
+import { jwtUtils } from '../../utils/jwt';
+import { checkUsernameAvailability } from '../../utils/username';
 import { blacklistToken } from '../../utils/tokenBlacklist';
 import { UserRole } from '../../../generated/prisma';
 
@@ -262,6 +264,33 @@ export const authController = {
       message: (result as any).message || 'পাসওয়ার্ড রিসেট অনুরোধ সফল হয়েছে।',
       ...(typeof result === 'object' ? result : {}),
       data: result,
+    });
+  }),
+
+  checkUsernameAvailability: catchAsync(async (req: Request, res: Response) => {
+    const rawUsername = String(req.query?.username || '');
+    let excludeId = typeof req.query?.excludeId === 'string' ? req.query.excludeId.trim() : '';
+
+    if (!excludeId) {
+      const token =
+        req.cookies?.accessToken ||
+        (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7).trim() : '');
+      if (token) {
+        try {
+          const decoded = jwtUtils.verifyAccessToken(token);
+          if (decoded?.success && decoded.data?.candidateId) {
+            excludeId = decoded.data.candidateId;
+          }
+        } catch {
+          // Ignore invalid/expired token for public availability check
+        }
+      }
+    }
+
+    const result = await checkUsernameAvailability(rawUsername, excludeId || undefined);
+    return res.status(status.OK).json({
+      success: true,
+      ...result,
     });
   }),
 };

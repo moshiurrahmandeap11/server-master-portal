@@ -15,6 +15,7 @@ router.post('/resend-verification', authRateLimiter, validateRequest(authValidat
 router.post('/refresh-token', authController.refreshToken);
 router.post('/logout', authController.logout);
 router.get('/me', checkAuth(), authController.getMe);
+router.get('/check-username', authController.checkUsernameAvailability);
 router.get('/change-password', checkAuth(), (_req, res) => {
   return res.status(200).json({
     success: true,

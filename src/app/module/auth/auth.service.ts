@@ -8,6 +8,7 @@ import { emailUtils } from '../../utils/email';
 import { env } from '../../config/env';
 import { toProtectedPrivateUrl } from '../../utils/r2Storage';
 import { computeProfileCompleteness } from '../../utils/eligibility';
+import { buildAutoUsername, normalizeUsername } from '../../utils/username';
 import { ISignUpPayload, ILoginPayload, IVerifyOtpPayload, IAuthResponse } from './auth.interface';
 import { OtpType, UserRole, UserStatus } from '../../../generated/prisma';
 
@@ -119,7 +120,9 @@ export const authService = {
     }
 
     const passwordHash = await bcryptUtils.hashPassword(payload.password);
-    const cleanUsername = payload.username?.trim().toLowerCase() || `usr_${cleanEmail.split('@')[0]}_${Math.floor(1000 + Math.random() * 9000)}`;
+    const cleanUsername = payload.username?.trim()
+      ? normalizeUsername(payload.username)
+      : buildAutoUsername(cleanEmail.split('@')[0], false);
 
     const candidate = await prisma.candidate.create({
       data: {
@@ -548,7 +551,7 @@ export const authService = {
     });
 
     if (!candidate) {
-      const generatedUsername = `usr_ggl_${cleanEmail.split('@')[0]}_${Math.floor(1000 + Math.random() * 9000)}`;
+      const generatedUsername = buildAutoUsername(cleanEmail.split('@')[0], true);
       candidate = await prisma.candidate.create({
         data: {
           email: cleanEmail,

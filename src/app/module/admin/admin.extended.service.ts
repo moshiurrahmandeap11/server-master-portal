@@ -6,6 +6,7 @@ import { prisma } from '../../lib/prisma';
 import AppError from '../../errorHelpers/AppError';
 import { env } from '../../config/env';
 import { bcryptUtils } from '../../utils/bcrypt';
+import { assertAndNormalizeUsernameUpdate, buildAutoUsername, normalizeUsername } from '../../utils/username';
 import { geminiUtils } from '../../utils/gemini';
 import { dispatchExternalNotification } from '../../utils/notificationGateway';
 import { sendEmailSafely } from '../../utils/mailer';
@@ -397,7 +398,9 @@ export const adminExtendedService = {
     }
     const rawPass = String(data.password || crypto.randomBytes(8).toString('hex'));
     const passwordHash = await bcryptUtils.hashPassword(rawPass);
-    const username = (data.username || `usr_${email.split('@')[0]}_${Math.floor(1000 + Math.random() * 9000)}`).toLowerCase();
+    const username = data.username?.trim()
+      ? normalizeUsername(data.username)
+      : buildAutoUsername(email.split('@')[0], false);
 
     const requestedRole = String(data.role || 'CANDIDATE').toUpperCase();
     if ((requestedRole === 'ADMIN' || requestedRole === 'OPERATOR') && actorRole !== UserRole.ADMIN) {
@@ -434,7 +437,7 @@ export const adminExtendedService = {
   updateCandidateByAdmin: async (candidateId: string, data: any, actorRole?: string) => {
     const updateData: any = {};
     const allowedFields = [
-      'name', 'nameBn', 'phone', 'district', 'division', 'adminNote',
+      'name', 'nameBn', 'username', 'phone', 'district', 'division', 'adminNote',
       'isEmailVerified', 'isVerified', 'role', 'status',
       'fatherName', 'fatherNameBn', 'motherName', 'motherNameBn',
       'fatherNid', 'motherNid', 'dob', 'gender', 'nid',
@@ -484,6 +487,11 @@ export const adminExtendedService = {
 
     if (data.newPassword && String(data.newPassword).length >= 6) {
       updateData.passwordHash = await bcryptUtils.hashPassword(String(data.newPassword));
+    }
+    if (typeof updateData.username === 'string' && updateData.username.trim()) {
+      updateData.username = await assertAndNormalizeUsernameUpdate(updateData.username, candidateId);
+    } else {
+      delete updateData.username;
     }
 
     let walletDelta = Number(data.walletAdjustment ?? 0);

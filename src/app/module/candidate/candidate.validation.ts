@@ -6,6 +6,7 @@ export const candidateValidation = {
     body: z.object({
       name: z.string().optional(),
       nameBn: z.string().optional().nullable(),
+      username: z.string().optional(),
       phone: z.string().optional().nullable(),
       district: z.string().optional().nullable(),
       division: z.string().optional().nullable(),

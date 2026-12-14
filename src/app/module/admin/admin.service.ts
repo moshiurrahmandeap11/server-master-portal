@@ -379,11 +379,17 @@ export const adminService = {
     const where: any = { role: { not: 'ADMIN' } };
 
     if (searchTerm) {
-      where.OR = [
-        { name: { contains: searchTerm, mode: 'insensitive' } },
-        { email: { contains: searchTerm, mode: 'insensitive' } },
-        { phone: { contains: searchTerm } },
-      ];
+      const cleanSearch = String(searchTerm).trim().replace(/^@+/, '');
+      if (cleanSearch) {
+        where.OR = [
+          { name: { contains: cleanSearch, mode: 'insensitive' } },
+          { nameBn: { contains: cleanSearch, mode: 'insensitive' } },
+          { username: { contains: cleanSearch, mode: 'insensitive' } },
+          { email: { contains: cleanSearch, mode: 'insensitive' } },
+          { phone: { contains: cleanSearch } },
+          { nid: { contains: cleanSearch } },
+        ];
+      }
     }
 
     const qNorm = String(quotaFilter || '').trim().toLowerCase();

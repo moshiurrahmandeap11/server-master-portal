@@ -9,6 +9,7 @@ import { geminiUtils } from '../../utils/gemini';
 import { uploadBufferToR2IfConfigured, toProtectedPrivateUrl } from '../../utils/r2Storage';
 import { sendEmailSafely } from '../../utils/mailer';
 import { evaluatePositionEligibility, getCandidateAgeBounds, computeProfileCompleteness } from '../../utils/eligibility';
+import { assertAndNormalizeUsernameUpdate } from '../../utils/username';
 import AppError from '../../errorHelpers/AppError';
 import { IUpdateCandidateProfilePayload, IEducationPayload, IDocumentPayload } from './candidate.interface';
 
@@ -118,6 +119,7 @@ export const candidateService = {
     const allowedColumns = [
       'name',
       'nameBn',
+      'username',
       'phone',
       'district',
       'division',
@@ -199,6 +201,12 @@ export const candidateService = {
       }
     } else if (updateData.nid === '') {
       updateData.nid = null;
+    }
+
+    if (typeof updateData.username === 'string' && updateData.username.trim()) {
+      updateData.username = await assertAndNormalizeUsernameUpdate(updateData.username, candidateId);
+    } else {
+      delete updateData.username;
     }
 
     const incomingEdu = payload.education !== undefined ? payload.education : payload.educations;
