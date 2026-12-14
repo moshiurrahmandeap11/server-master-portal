@@ -15,6 +15,7 @@ export const applicationService = {
         deletedAt: null,
         OR: [{ id: payload.jobId }, { slug: payload.jobId }],
       },
+      include: { category: true },
     });
 
     if (!job || job.status !== JobStatus.PUBLISHED) {
@@ -27,8 +28,23 @@ export const applicationService = {
       throw new AppError(status.BAD_REQUEST, 'আবেদনের সময়সীমা শেষ হয়ে গেছে।');
     }
 
-    const positionIndex = typeof payload.positionIndex === 'number' && payload.positionIndex >= 0 ? payload.positionIndex : 0;
+    const rawPosIdx =
+      (payload as any).positionIndex ??
+      (payload as any).posIdx ??
+      (payload as any).selectedPositionIndex;
     const positionsArr = Array.isArray(job.positions) ? (job.positions as any[]) : [];
+    let positionIndex = 0;
+    if (rawPosIdx !== undefined && rawPosIdx !== null && String(rawPosIdx).trim() !== '') {
+      const parsedPosIdx = Number(rawPosIdx);
+      if (
+        !Number.isInteger(parsedPosIdx) ||
+        parsedPosIdx < 0 ||
+        (positionsArr.length > 0 && parsedPosIdx >= positionsArr.length)
+      ) {
+        throw new AppError(status.BAD_REQUEST, 'অবৈধ পদ নির্ধারণ করা হয়েছে।');
+      }
+      positionIndex = parsedPosIdx;
+    }
     const selectedPos = positionsArr[positionIndex] || positionsArr[0];
     const postName = payload.postName || payload.positionName || selectedPos?.title || 'অফিসার';
 
