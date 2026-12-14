@@ -372,7 +372,7 @@ export const adminService = {
     };
   },
 
-  getAllCandidates: async (page = 1, limit = 50, searchTerm = '') => {
+  getAllCandidates: async (page = 1, limit = 50, searchTerm = '', quotaFilter = '') => {
     const safePage = Math.max(1, Number(page) || 1);
     const safeLimit = Math.max(1, Math.min(500, Number(limit) || 50));
     const skip = (safePage - 1) * safeLimit;
@@ -384,6 +384,17 @@ export const adminService = {
         { email: { contains: searchTerm, mode: 'insensitive' } },
         { phone: { contains: searchTerm } },
       ];
+    }
+
+    const qNorm = String(quotaFilter || '').trim().toLowerCase();
+    if (qNorm && qNorm !== 'all') {
+      if (qNorm === 'tribal' || qNorm === 'ethnic_minority') {
+        where.quota = { in: ['tribal', 'ethnic_minority'] };
+      } else if (qNorm === 'none') {
+        where.AND = [...(where.AND || []), { OR: [{ quota: 'none' }, { quota: null }, { quota: '' }] }];
+      } else {
+        where.quota = qNorm === 'freedom-fighter' ? 'freedom_fighter' : qNorm;
+      }
     }
 
     const [candidates, total] = await Promise.all([
@@ -430,8 +441,15 @@ export const adminService = {
           return sum + Number(a.totalPaid ?? (Number(a.govtFee || 0) + Number(a.serviceFee || 0)));
         }, 0);
         const { applications: _apps, ...rest } = c as any;
+        const normalizedQuota =
+          c.quota === 'ethnic_minority'
+            ? 'tribal'
+            : c.quota === 'freedom-fighter'
+            ? 'freedom_fighter'
+            : c.quota || 'none';
         return {
           ...rest,
+          quota: normalizedQuota,
           accountStatus: String(c.status || 'ACTIVE').toLowerCase(),
           education: (c.educations || []).map((e) => ({
             id: e.id,
@@ -487,8 +505,29 @@ export const adminService = {
       return sum + Number(a.totalPaid ?? (Number(a.govtFee || 0) + Number(a.serviceFee || 0)));
     }, 0);
 
+    const normalizedQuota =
+      candidate.quota === 'ethnic_minority'
+        ? 'tribal'
+        : candidate.quota === 'freedom-fighter'
+        ? 'freedom_fighter'
+        : candidate.quota || 'none';
+
+    const enrichedSavedJobs = (candidate.savedJobs || []).map((sj: any) => ({
+      ...sj,
+      jobId: sj.jobId || sj.job?.id,
+      title: sj.job?.titleBn || sj.job?.title || 'বিজ্ঞপ্তি',
+      organization: sj.job?.organization || '',
+      deadline: sj.job?.deadline || null,
+      slug: sj.job?.slug || sj.jobId || sj.id,
+    }));
+
     return {
       ...safeCandidate,
+      quota: normalizedQuota,
+      savedJobs: enrichedSavedJobs,
+      skills: Array.isArray((safeCandidate as any).skills) ? (safeCandidate as any).skills : [],
+      experiences: Array.isArray((safeCandidate as any).experiences) ? (safeCandidate as any).experiences : [],
+      careerPreferences: (safeCandidate as any).careerPreferences || null,
       accountStatus: String(candidate.status || 'ACTIVE').toLowerCase(),
       photoUrl: toProtectedPrivateUrl(candidate.photoUrl || candidate.avatarUrl, 'candidate-documents') || '',
       avatarUrl: toProtectedPrivateUrl(candidate.avatarUrl || candidate.photoUrl, 'candidate-documents') || '',
