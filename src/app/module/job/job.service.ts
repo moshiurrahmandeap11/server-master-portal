@@ -1031,23 +1031,73 @@ export const jobService = {
       throw new AppError(status.NOT_FOUND, 'চাকরির সার্কুলার খুঁজে পাওয়া যায়নি।');
     }
 
-    // Fallback: match Organization by organizationId, name, or nameBn
-    let enrichedJob: any = job;
-    if (enrichedJob.organizationId || enrichedJob.organization) {
-      const orgOr: any[] = [];
-      if (enrichedJob.organizationId) orgOr.push({ id: enrichedJob.organizationId });
-      if (enrichedJob.organization) {
-        orgOr.push({ name: enrichedJob.organization });
-        orgOr.push({ nameBn: enrichedJob.organization });
-      }
-      const matchedOrg = await prisma.organization.findFirst({
-        where: { OR: orgOr },
-        select: { logoUrl: true, websiteUrl: true },
-      });
-      if (matchedOrg) {
-        enrichedJob = { ...enrichedJob, organizationRel: matchedOrg };
-      }
+    // Fetch Organization metadata and lightweight related jobs in parallel
+    const rawOrgId = (job as any).organizationId;
+    const orgOr: any[] = [];
+    if (rawOrgId) orgOr.push({ id: rawOrgId });
+    if (job.organization) {
+      orgOr.push({ name: job.organization });
+      orgOr.push({ nameBn: job.organization });
     }
+
+    const { start } = getBdTodayBounds();
+    const [matchedOrg, relatedCandidates] = await Promise.all([
+      orgOr.length > 0
+        ? prisma.organization.findFirst({
+            where: { OR: orgOr },
+            select: { logoUrl: true, websiteUrl: true },
+          })
+        : Promise.resolve(null),
+      prisma.jobCircular.findMany({
+        where: {
+          status: JobStatus.PUBLISHED,
+          deletedAt: null,
+          id: { not: job.id },
+          deadline: { gte: start },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 24,
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          titleBn: true,
+          organization: true,
+          categoryId: true,
+          totalPositions: true,
+          deadline: true,
+          eligibility: true,
+          category: { select: { slug: true, titleBn: true } },
+        },
+      }),
+    ]);
+
+    const enrichedJob: any = matchedOrg ? { ...job, organizationRel: matchedOrg } : job;
+
+    const currentEdu = String((job.eligibility as any)?.education || '').trim();
+    const currentCatSlug = job.category?.slug || 'govt';
+    const relatedJobs = relatedCandidates
+      .map((other) => {
+        let score = 0;
+        if (other.organization && other.organization === job.organization) score += 4;
+        if (other.category?.slug === currentCatSlug || (other.categoryId && other.categoryId === job.categoryId)) score += 2;
+        const otherEdu = String((other.eligibility as any)?.education || '').trim();
+        if (currentEdu && otherEdu && otherEdu === currentEdu) score += 1;
+        return { other, score };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+      .map(({ other }) => ({
+        id: other.id,
+        slug: other.slug,
+        title: other.titleBn || other.title,
+        organization: other.organization,
+        category: other.category?.slug || 'govt',
+        categoryLabel: other.category?.titleBn || 'সরকারি চাকরি',
+        totalPosts: Number(other.totalPositions) || 1,
+        deadline: other.deadline ? new Date(other.deadline).toISOString().split('T')[0] : '২০২৬-১২-৩১',
+        status: 'OPEN',
+      }));
 
     // Increment view count asynchronously
     prisma.jobCircular.update({
@@ -1055,7 +1105,10 @@ export const jobService = {
       data: { viewsCount: { increment: 1 } },
     }).catch(() => {});
 
-    return formatJobItem(enrichedJob);
+    return {
+      ...formatJobItem(enrichedJob),
+      relatedJobs,
+    };
   },
 
   getCategories: async () => {
