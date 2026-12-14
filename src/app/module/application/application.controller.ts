@@ -9,8 +9,15 @@ export const applicationController = {
       (req.headers['idempotency-key'] as string | undefined) ||
       (req.headers['x-idempotency-key'] as string | undefined) ||
       (req.body?.idempotencyKey as string | undefined);
+    const rawPosIdx =
+      req.body?.positionIndex ??
+      req.body?.posIdx ??
+      req.body?.selectedPositionIndex ??
+      req.query?.positionIndex ??
+      req.query?.posIdx;
     const result = await applicationService.createApplication(req.user!.candidateId, {
       ...req.body,
+      ...(rawPosIdx !== undefined ? { positionIndex: rawPosIdx } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),
     });
 
