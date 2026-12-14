@@ -29908,6 +29908,7 @@ export namespace Prisma {
     quota: number
     quotaCertificateUrl: number
     skills: number
+    languages: number
     experiences: number
     presentAddressDetails: number
     permanentAddressDetails: number
@@ -30079,6 +30080,7 @@ export namespace Prisma {
     quota?: true
     quotaCertificateUrl?: true
     skills?: true
+    languages?: true
     experiences?: true
     presentAddressDetails?: true
     permanentAddressDetails?: true
@@ -30223,6 +30225,7 @@ export namespace Prisma {
     quota: string | null
     quotaCertificateUrl: string | null
     skills: JsonValue | null
+    languages: JsonValue | null
     experiences: JsonValue | null
     presentAddressDetails: JsonValue | null
     permanentAddressDetails: JsonValue | null
@@ -30299,6 +30302,7 @@ export namespace Prisma {
     quota?: boolean
     quotaCertificateUrl?: boolean
     skills?: boolean
+    languages?: boolean
     experiences?: boolean
     presentAddressDetails?: boolean
     permanentAddressDetails?: boolean
@@ -30367,6 +30371,7 @@ export namespace Prisma {
     quota?: boolean
     quotaCertificateUrl?: boolean
     skills?: boolean
+    languages?: boolean
     experiences?: boolean
     presentAddressDetails?: boolean
     permanentAddressDetails?: boolean
@@ -30424,6 +30429,7 @@ export namespace Prisma {
     quota?: boolean
     quotaCertificateUrl?: boolean
     skills?: boolean
+    languages?: boolean
     experiences?: boolean
     presentAddressDetails?: boolean
     permanentAddressDetails?: boolean
@@ -30481,6 +30487,7 @@ export namespace Prisma {
     quota?: boolean
     quotaCertificateUrl?: boolean
     skills?: boolean
+    languages?: boolean
     experiences?: boolean
     presentAddressDetails?: boolean
     permanentAddressDetails?: boolean
@@ -30491,7 +30498,7 @@ export namespace Prisma {
     careerPreferences?: boolean
   }
 
-  export type CandidateOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "email" | "phone" | "username" | "name" | "nameBn" | "passwordHash" | "role" | "status" | "isEmailVerified" | "isVerified" | "adminNote" | "walletBalance" | "district" | "division" | "avatarUrl" | "googleId" | "createdAt" | "updatedAt" | "fatherName" | "fatherNameBn" | "motherName" | "motherNameBn" | "fatherNid" | "motherNid" | "dob" | "gender" | "nid" | "address" | "permanentAddress" | "sameAsPresentAddress" | "maritalStatus" | "religion" | "nationality" | "photoUrl" | "signatureUrl" | "nidFrontUrl" | "nidBackUrl" | "fatherNidUrl" | "motherNidUrl" | "nagorikCertificateUrl" | "birthCertificateUrl" | "characterCertificateUrl" | "quota" | "quotaCertificateUrl" | "skills" | "experiences" | "presentAddressDetails" | "permanentAddressDetails" | "careerObjective" | "professionalSummary" | "currentPosition" | "currentOrganization" | "careerPreferences", ExtArgs["result"]["candidate"]>
+  export type CandidateOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "email" | "phone" | "username" | "name" | "nameBn" | "passwordHash" | "role" | "status" | "isEmailVerified" | "isVerified" | "adminNote" | "walletBalance" | "district" | "division" | "avatarUrl" | "googleId" | "createdAt" | "updatedAt" | "fatherName" | "fatherNameBn" | "motherName" | "motherNameBn" | "fatherNid" | "motherNid" | "dob" | "gender" | "nid" | "address" | "permanentAddress" | "sameAsPresentAddress" | "maritalStatus" | "religion" | "nationality" | "photoUrl" | "signatureUrl" | "nidFrontUrl" | "nidBackUrl" | "fatherNidUrl" | "motherNidUrl" | "nagorikCertificateUrl" | "birthCertificateUrl" | "characterCertificateUrl" | "quota" | "quotaCertificateUrl" | "skills" | "languages" | "experiences" | "presentAddressDetails" | "permanentAddressDetails" | "careerObjective" | "professionalSummary" | "currentPosition" | "currentOrganization" | "careerPreferences", ExtArgs["result"]["candidate"]>
   export type CandidateInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     sessions?: boolean | Candidate$sessionsArgs<ExtArgs>
     documents?: boolean | Candidate$documentsArgs<ExtArgs>
@@ -30569,6 +30576,7 @@ export namespace Prisma {
       quota: string | null
       quotaCertificateUrl: string | null
       skills: Prisma.JsonValue | null
+      languages: Prisma.JsonValue | null
       experiences: Prisma.JsonValue | null
       presentAddressDetails: Prisma.JsonValue | null
       permanentAddressDetails: Prisma.JsonValue | null
@@ -31056,6 +31064,7 @@ export namespace Prisma {
     readonly quota: FieldRef<"Candidate", 'String'>
     readonly quotaCertificateUrl: FieldRef<"Candidate", 'String'>
     readonly skills: FieldRef<"Candidate", 'Json'>
+    readonly languages: FieldRef<"Candidate", 'Json'>
     readonly experiences: FieldRef<"Candidate", 'Json'>
     readonly presentAddressDetails: FieldRef<"Candidate", 'Json'>
     readonly permanentAddressDetails: FieldRef<"Candidate", 'Json'>
@@ -34968,6 +34977,8 @@ export namespace Prisma {
     level: string | null
     examTitle: string | null
     groupMajor: string | null
+    board: string | null
+    university: string | null
     boardUniversity: string | null
     institute: string | null
     rollNumber: string | null
@@ -34988,6 +34999,8 @@ export namespace Prisma {
     level: string | null
     examTitle: string | null
     groupMajor: string | null
+    board: string | null
+    university: string | null
     boardUniversity: string | null
     institute: string | null
     rollNumber: string | null
@@ -35008,6 +35021,8 @@ export namespace Prisma {
     level: number
     examTitle: number
     groupMajor: number
+    board: number
+    university: number
     boardUniversity: number
     institute: number
     rollNumber: number
@@ -35042,6 +35057,8 @@ export namespace Prisma {
     level?: true
     examTitle?: true
     groupMajor?: true
+    board?: true
+    university?: true
     boardUniversity?: true
     institute?: true
     rollNumber?: true
@@ -35062,6 +35079,8 @@ export namespace Prisma {
     level?: true
     examTitle?: true
     groupMajor?: true
+    board?: true
+    university?: true
     boardUniversity?: true
     institute?: true
     rollNumber?: true
@@ -35082,6 +35101,8 @@ export namespace Prisma {
     level?: true
     examTitle?: true
     groupMajor?: true
+    board?: true
+    university?: true
     boardUniversity?: true
     institute?: true
     rollNumber?: true
@@ -35189,6 +35210,8 @@ export namespace Prisma {
     level: string
     examTitle: string
     groupMajor: string | null
+    board: string | null
+    university: string | null
     boardUniversity: string | null
     institute: string | null
     rollNumber: string | null
@@ -35228,6 +35251,8 @@ export namespace Prisma {
     level?: boolean
     examTitle?: boolean
     groupMajor?: boolean
+    board?: boolean
+    university?: boolean
     boardUniversity?: boolean
     institute?: boolean
     rollNumber?: boolean
@@ -35249,6 +35274,8 @@ export namespace Prisma {
     level?: boolean
     examTitle?: boolean
     groupMajor?: boolean
+    board?: boolean
+    university?: boolean
     boardUniversity?: boolean
     institute?: boolean
     rollNumber?: boolean
@@ -35270,6 +35297,8 @@ export namespace Prisma {
     level?: boolean
     examTitle?: boolean
     groupMajor?: boolean
+    board?: boolean
+    university?: boolean
     boardUniversity?: boolean
     institute?: boolean
     rollNumber?: boolean
@@ -35291,6 +35320,8 @@ export namespace Prisma {
     level?: boolean
     examTitle?: boolean
     groupMajor?: boolean
+    board?: boolean
+    university?: boolean
     boardUniversity?: boolean
     institute?: boolean
     rollNumber?: boolean
@@ -35305,7 +35336,7 @@ export namespace Prisma {
     updatedAt?: boolean
   }
 
-  export type EducationRecordOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "candidateId" | "level" | "examTitle" | "groupMajor" | "boardUniversity" | "institute" | "rollNumber" | "regNumber" | "passingYear" | "resultType" | "gpaCgpa" | "scale" | "verificationStatus" | "verificationRemarks" | "createdAt" | "updatedAt", ExtArgs["result"]["educationRecord"]>
+  export type EducationRecordOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "candidateId" | "level" | "examTitle" | "groupMajor" | "board" | "university" | "boardUniversity" | "institute" | "rollNumber" | "regNumber" | "passingYear" | "resultType" | "gpaCgpa" | "scale" | "verificationStatus" | "verificationRemarks" | "createdAt" | "updatedAt", ExtArgs["result"]["educationRecord"]>
   export type EducationRecordInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     candidate?: boolean | CandidateDefaultArgs<ExtArgs>
   }
@@ -35327,6 +35358,8 @@ export namespace Prisma {
       level: string
       examTitle: string
       groupMajor: string | null
+      board: string | null
+      university: string | null
       boardUniversity: string | null
       institute: string | null
       rollNumber: string | null
@@ -35768,6 +35801,8 @@ export namespace Prisma {
     readonly level: FieldRef<"EducationRecord", 'String'>
     readonly examTitle: FieldRef<"EducationRecord", 'String'>
     readonly groupMajor: FieldRef<"EducationRecord", 'String'>
+    readonly board: FieldRef<"EducationRecord", 'String'>
+    readonly university: FieldRef<"EducationRecord", 'String'>
     readonly boardUniversity: FieldRef<"EducationRecord", 'String'>
     readonly institute: FieldRef<"EducationRecord", 'String'>
     readonly rollNumber: FieldRef<"EducationRecord", 'String'>
@@ -64171,6 +64206,7 @@ export namespace Prisma {
     quota: 'quota',
     quotaCertificateUrl: 'quotaCertificateUrl',
     skills: 'skills',
+    languages: 'languages',
     experiences: 'experiences',
     presentAddressDetails: 'presentAddressDetails',
     permanentAddressDetails: 'permanentAddressDetails',
@@ -64233,6 +64269,8 @@ export namespace Prisma {
     level: 'level',
     examTitle: 'examTitle',
     groupMajor: 'groupMajor',
+    board: 'board',
+    university: 'university',
     boardUniversity: 'boardUniversity',
     institute: 'institute',
     rollNumber: 'rollNumber',
@@ -66668,6 +66706,7 @@ export namespace Prisma {
     quota?: StringNullableFilter<"Candidate"> | string | null
     quotaCertificateUrl?: StringNullableFilter<"Candidate"> | string | null
     skills?: JsonNullableFilter<"Candidate">
+    languages?: JsonNullableFilter<"Candidate">
     experiences?: JsonNullableFilter<"Candidate">
     presentAddressDetails?: JsonNullableFilter<"Candidate">
     permanentAddressDetails?: JsonNullableFilter<"Candidate">
@@ -66735,6 +66774,7 @@ export namespace Prisma {
     quota?: SortOrderInput | SortOrder
     quotaCertificateUrl?: SortOrderInput | SortOrder
     skills?: SortOrderInput | SortOrder
+    languages?: SortOrderInput | SortOrder
     experiences?: SortOrderInput | SortOrder
     presentAddressDetails?: SortOrderInput | SortOrder
     permanentAddressDetails?: SortOrderInput | SortOrder
@@ -66805,6 +66845,7 @@ export namespace Prisma {
     quota?: StringNullableFilter<"Candidate"> | string | null
     quotaCertificateUrl?: StringNullableFilter<"Candidate"> | string | null
     skills?: JsonNullableFilter<"Candidate">
+    languages?: JsonNullableFilter<"Candidate">
     experiences?: JsonNullableFilter<"Candidate">
     presentAddressDetails?: JsonNullableFilter<"Candidate">
     permanentAddressDetails?: JsonNullableFilter<"Candidate">
@@ -66872,6 +66913,7 @@ export namespace Prisma {
     quota?: SortOrderInput | SortOrder
     quotaCertificateUrl?: SortOrderInput | SortOrder
     skills?: SortOrderInput | SortOrder
+    languages?: SortOrderInput | SortOrder
     experiences?: SortOrderInput | SortOrder
     presentAddressDetails?: SortOrderInput | SortOrder
     permanentAddressDetails?: SortOrderInput | SortOrder
@@ -66937,6 +66979,7 @@ export namespace Prisma {
     quota?: StringNullableWithAggregatesFilter<"Candidate"> | string | null
     quotaCertificateUrl?: StringNullableWithAggregatesFilter<"Candidate"> | string | null
     skills?: JsonNullableWithAggregatesFilter<"Candidate">
+    languages?: JsonNullableWithAggregatesFilter<"Candidate">
     experiences?: JsonNullableWithAggregatesFilter<"Candidate">
     presentAddressDetails?: JsonNullableWithAggregatesFilter<"Candidate">
     permanentAddressDetails?: JsonNullableWithAggregatesFilter<"Candidate">
@@ -67167,6 +67210,8 @@ export namespace Prisma {
     level?: StringFilter<"EducationRecord"> | string
     examTitle?: StringFilter<"EducationRecord"> | string
     groupMajor?: StringNullableFilter<"EducationRecord"> | string | null
+    board?: StringNullableFilter<"EducationRecord"> | string | null
+    university?: StringNullableFilter<"EducationRecord"> | string | null
     boardUniversity?: StringNullableFilter<"EducationRecord"> | string | null
     institute?: StringNullableFilter<"EducationRecord"> | string | null
     rollNumber?: StringNullableFilter<"EducationRecord"> | string | null
@@ -67188,6 +67233,8 @@ export namespace Prisma {
     level?: SortOrder
     examTitle?: SortOrder
     groupMajor?: SortOrderInput | SortOrder
+    board?: SortOrderInput | SortOrder
+    university?: SortOrderInput | SortOrder
     boardUniversity?: SortOrderInput | SortOrder
     institute?: SortOrderInput | SortOrder
     rollNumber?: SortOrderInput | SortOrder
@@ -67212,6 +67259,8 @@ export namespace Prisma {
     level?: StringFilter<"EducationRecord"> | string
     examTitle?: StringFilter<"EducationRecord"> | string
     groupMajor?: StringNullableFilter<"EducationRecord"> | string | null
+    board?: StringNullableFilter<"EducationRecord"> | string | null
+    university?: StringNullableFilter<"EducationRecord"> | string | null
     boardUniversity?: StringNullableFilter<"EducationRecord"> | string | null
     institute?: StringNullableFilter<"EducationRecord"> | string | null
     rollNumber?: StringNullableFilter<"EducationRecord"> | string | null
@@ -67233,6 +67282,8 @@ export namespace Prisma {
     level?: SortOrder
     examTitle?: SortOrder
     groupMajor?: SortOrderInput | SortOrder
+    board?: SortOrderInput | SortOrder
+    university?: SortOrderInput | SortOrder
     boardUniversity?: SortOrderInput | SortOrder
     institute?: SortOrderInput | SortOrder
     rollNumber?: SortOrderInput | SortOrder
@@ -67261,6 +67312,8 @@ export namespace Prisma {
     level?: StringWithAggregatesFilter<"EducationRecord"> | string
     examTitle?: StringWithAggregatesFilter<"EducationRecord"> | string
     groupMajor?: StringNullableWithAggregatesFilter<"EducationRecord"> | string | null
+    board?: StringNullableWithAggregatesFilter<"EducationRecord"> | string | null
+    university?: StringNullableWithAggregatesFilter<"EducationRecord"> | string | null
     boardUniversity?: StringNullableWithAggregatesFilter<"EducationRecord"> | string | null
     institute?: StringNullableWithAggregatesFilter<"EducationRecord"> | string | null
     rollNumber?: StringNullableWithAggregatesFilter<"EducationRecord"> | string | null
@@ -71291,6 +71344,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -71358,6 +71412,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -71425,6 +71480,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -71492,6 +71548,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -71559,6 +71616,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -71616,6 +71674,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -71673,6 +71732,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -71925,6 +71985,8 @@ export namespace Prisma {
     level: string
     examTitle: string
     groupMajor?: string | null
+    board?: string | null
+    university?: string | null
     boardUniversity?: string | null
     institute?: string | null
     rollNumber?: string | null
@@ -71946,6 +72008,8 @@ export namespace Prisma {
     level: string
     examTitle: string
     groupMajor?: string | null
+    board?: string | null
+    university?: string | null
     boardUniversity?: string | null
     institute?: string | null
     rollNumber?: string | null
@@ -71965,6 +72029,8 @@ export namespace Prisma {
     level?: StringFieldUpdateOperationsInput | string
     examTitle?: StringFieldUpdateOperationsInput | string
     groupMajor?: NullableStringFieldUpdateOperationsInput | string | null
+    board?: NullableStringFieldUpdateOperationsInput | string | null
+    university?: NullableStringFieldUpdateOperationsInput | string | null
     boardUniversity?: NullableStringFieldUpdateOperationsInput | string | null
     institute?: NullableStringFieldUpdateOperationsInput | string | null
     rollNumber?: NullableStringFieldUpdateOperationsInput | string | null
@@ -71986,6 +72052,8 @@ export namespace Prisma {
     level?: StringFieldUpdateOperationsInput | string
     examTitle?: StringFieldUpdateOperationsInput | string
     groupMajor?: NullableStringFieldUpdateOperationsInput | string | null
+    board?: NullableStringFieldUpdateOperationsInput | string | null
+    university?: NullableStringFieldUpdateOperationsInput | string | null
     boardUniversity?: NullableStringFieldUpdateOperationsInput | string | null
     institute?: NullableStringFieldUpdateOperationsInput | string | null
     rollNumber?: NullableStringFieldUpdateOperationsInput | string | null
@@ -72006,6 +72074,8 @@ export namespace Prisma {
     level: string
     examTitle: string
     groupMajor?: string | null
+    board?: string | null
+    university?: string | null
     boardUniversity?: string | null
     institute?: string | null
     rollNumber?: string | null
@@ -72025,6 +72095,8 @@ export namespace Prisma {
     level?: StringFieldUpdateOperationsInput | string
     examTitle?: StringFieldUpdateOperationsInput | string
     groupMajor?: NullableStringFieldUpdateOperationsInput | string | null
+    board?: NullableStringFieldUpdateOperationsInput | string | null
+    university?: NullableStringFieldUpdateOperationsInput | string | null
     boardUniversity?: NullableStringFieldUpdateOperationsInput | string | null
     institute?: NullableStringFieldUpdateOperationsInput | string | null
     rollNumber?: NullableStringFieldUpdateOperationsInput | string | null
@@ -72045,6 +72117,8 @@ export namespace Prisma {
     level?: StringFieldUpdateOperationsInput | string
     examTitle?: StringFieldUpdateOperationsInput | string
     groupMajor?: NullableStringFieldUpdateOperationsInput | string | null
+    board?: NullableStringFieldUpdateOperationsInput | string | null
+    university?: NullableStringFieldUpdateOperationsInput | string | null
     boardUniversity?: NullableStringFieldUpdateOperationsInput | string | null
     institute?: NullableStringFieldUpdateOperationsInput | string | null
     rollNumber?: NullableStringFieldUpdateOperationsInput | string | null
@@ -75867,6 +75941,7 @@ export namespace Prisma {
     quota?: SortOrder
     quotaCertificateUrl?: SortOrder
     skills?: SortOrder
+    languages?: SortOrder
     experiences?: SortOrder
     presentAddressDetails?: SortOrder
     permanentAddressDetails?: SortOrder
@@ -76159,6 +76234,8 @@ export namespace Prisma {
     level?: SortOrder
     examTitle?: SortOrder
     groupMajor?: SortOrder
+    board?: SortOrder
+    university?: SortOrder
     boardUniversity?: SortOrder
     institute?: SortOrder
     rollNumber?: SortOrder
@@ -76185,6 +76262,8 @@ export namespace Prisma {
     level?: SortOrder
     examTitle?: SortOrder
     groupMajor?: SortOrder
+    board?: SortOrder
+    university?: SortOrder
     boardUniversity?: SortOrder
     institute?: SortOrder
     rollNumber?: SortOrder
@@ -76205,6 +76284,8 @@ export namespace Prisma {
     level?: SortOrder
     examTitle?: SortOrder
     groupMajor?: SortOrder
+    board?: SortOrder
+    university?: SortOrder
     boardUniversity?: SortOrder
     institute?: SortOrder
     rollNumber?: SortOrder
@@ -79449,6 +79530,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -79515,6 +79597,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -79597,6 +79680,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -79663,6 +79747,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -79729,6 +79814,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -79795,6 +79881,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -79944,6 +80031,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -80010,6 +80098,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -80149,6 +80238,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -80215,6 +80305,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -80364,6 +80455,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -80430,6 +80522,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -80599,6 +80692,8 @@ export namespace Prisma {
     level: string
     examTitle: string
     groupMajor?: string | null
+    board?: string | null
+    university?: string | null
     boardUniversity?: string | null
     institute?: string | null
     rollNumber?: string | null
@@ -80618,6 +80713,8 @@ export namespace Prisma {
     level: string
     examTitle: string
     groupMajor?: string | null
+    board?: string | null
+    university?: string | null
     boardUniversity?: string | null
     institute?: string | null
     rollNumber?: string | null
@@ -80955,6 +81052,8 @@ export namespace Prisma {
     level?: StringFilter<"EducationRecord"> | string
     examTitle?: StringFilter<"EducationRecord"> | string
     groupMajor?: StringNullableFilter<"EducationRecord"> | string | null
+    board?: StringNullableFilter<"EducationRecord"> | string | null
+    university?: StringNullableFilter<"EducationRecord"> | string | null
     boardUniversity?: StringNullableFilter<"EducationRecord"> | string | null
     institute?: StringNullableFilter<"EducationRecord"> | string | null
     rollNumber?: StringNullableFilter<"EducationRecord"> | string | null
@@ -81232,6 +81331,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -81298,6 +81398,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -81380,6 +81481,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -81446,6 +81548,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -81512,6 +81615,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -81578,6 +81682,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -81660,6 +81765,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -81726,6 +81832,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -81792,6 +81899,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -81858,6 +81966,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -81940,6 +82049,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -82006,6 +82116,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -82072,6 +82183,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -82138,6 +82250,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -82287,6 +82400,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -82353,6 +82467,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -83628,6 +83743,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -83694,6 +83810,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -83776,6 +83893,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -83842,6 +83960,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -83987,6 +84106,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -84053,6 +84173,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -84180,6 +84301,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -84246,6 +84368,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -84379,6 +84502,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -84445,6 +84569,7 @@ export namespace Prisma {
     quota?: string | null
     quotaCertificateUrl?: string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -84562,6 +84687,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -84628,6 +84754,7 @@ export namespace Prisma {
     quota?: NullableStringFieldUpdateOperationsInput | string | null
     quotaCertificateUrl?: NullableStringFieldUpdateOperationsInput | string | null
     skills?: NullableJsonNullValueInput | InputJsonValue
+    languages?: NullableJsonNullValueInput | InputJsonValue
     experiences?: NullableJsonNullValueInput | InputJsonValue
     presentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
     permanentAddressDetails?: NullableJsonNullValueInput | InputJsonValue
@@ -84678,6 +84805,8 @@ export namespace Prisma {
     level: string
     examTitle: string
     groupMajor?: string | null
+    board?: string | null
+    university?: string | null
     boardUniversity?: string | null
     institute?: string | null
     rollNumber?: string | null
@@ -84851,6 +84980,8 @@ export namespace Prisma {
     level?: StringFieldUpdateOperationsInput | string
     examTitle?: StringFieldUpdateOperationsInput | string
     groupMajor?: NullableStringFieldUpdateOperationsInput | string | null
+    board?: NullableStringFieldUpdateOperationsInput | string | null
+    university?: NullableStringFieldUpdateOperationsInput | string | null
     boardUniversity?: NullableStringFieldUpdateOperationsInput | string | null
     institute?: NullableStringFieldUpdateOperationsInput | string | null
     rollNumber?: NullableStringFieldUpdateOperationsInput | string | null
@@ -84870,6 +85001,8 @@ export namespace Prisma {
     level?: StringFieldUpdateOperationsInput | string
     examTitle?: StringFieldUpdateOperationsInput | string
     groupMajor?: NullableStringFieldUpdateOperationsInput | string | null
+    board?: NullableStringFieldUpdateOperationsInput | string | null
+    university?: NullableStringFieldUpdateOperationsInput | string | null
     boardUniversity?: NullableStringFieldUpdateOperationsInput | string | null
     institute?: NullableStringFieldUpdateOperationsInput | string | null
     rollNumber?: NullableStringFieldUpdateOperationsInput | string | null
@@ -84889,6 +85022,8 @@ export namespace Prisma {
     level?: StringFieldUpdateOperationsInput | string
     examTitle?: StringFieldUpdateOperationsInput | string
     groupMajor?: NullableStringFieldUpdateOperationsInput | string | null
+    board?: NullableStringFieldUpdateOperationsInput | string | null
+    university?: NullableStringFieldUpdateOperationsInput | string | null
     boardUniversity?: NullableStringFieldUpdateOperationsInput | string | null
     institute?: NullableStringFieldUpdateOperationsInput | string | null
     rollNumber?: NullableStringFieldUpdateOperationsInput | string | null

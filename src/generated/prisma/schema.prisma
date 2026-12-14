@@ -386,6 +386,7 @@ model Candidate {
   quota                   String?  @default("none")
   quotaCertificateUrl     String?
   skills                  Json?    @default("[]")
+  languages               Json?    @default("[]")
   experiences             Json?    @default("[]")
   presentAddressDetails   Json?
   permanentAddressDetails Json?
@@ -460,6 +461,8 @@ model EducationRecord {
   level               String
   examTitle           String
   groupMajor          String?
+  board               String?
+  university          String?
   boardUniversity     String?
   institute           String?
   rollNumber          String?
