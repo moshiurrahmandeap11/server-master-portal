@@ -406,6 +406,7 @@ router.get(
       select: { id: true, fromPath: true, toPath: true, statusCode: true, isEnabled: true },
       orderBy: { createdAt: 'desc' },
     });
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     return res.status(200).json({
       success: true,
       redirects,
