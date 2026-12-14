@@ -440,7 +440,8 @@ export const adminExtendedService = {
       'fatherNid', 'motherNid', 'dob', 'gender', 'nid',
       'address', 'permanentAddress', 'sameAsPresentAddress',
       'maritalStatus', 'religion', 'nationality', 'quota',
-      'careerObjective', 'professionalSummary', 'currentPosition',
+      'careerObjective', 'professionalSummary', 'currentPosition', 'currentOrganization',
+      'skills', 'experiences', 'presentAddressDetails', 'permanentAddressDetails', 'careerPreferences',
     ];
     for (const k of allowedFields) {
       if (data[k] !== undefined) {
@@ -450,6 +451,9 @@ export const adminExtendedService = {
             throw new AppError(status.FORBIDDEN, 'শুধুমাত্র সুপার অ্যাডমিন রোল পরিবর্তন করতে পারবেন।');
           }
           updateData[k] = reqRole;
+        } else if (k === 'quota') {
+          const q = String(data[k] || 'none').trim().toLowerCase();
+          updateData.quota = q === 'ethnic_minority' ? 'tribal' : q === 'freedom-fighter' ? 'freedom_fighter' : q || 'none';
         } else {
           updateData[k] = k === 'status' ? String(data[k]).toUpperCase() : data[k];
         }
@@ -461,6 +465,22 @@ export const adminExtendedService = {
     if (data.presentAddress !== undefined && updateData.address === undefined) {
       updateData.address = data.presentAddress;
     }
+    if (data.workExperiences !== undefined && updateData.experiences === undefined) {
+      updateData.experiences = data.workExperiences;
+    }
+
+    // Persist granular address fields (upazila, postOffice, postCode, division, district) into presentAddressDetails
+    const hasGranularAddress =
+      data.upazila !== undefined ||
+      data.postOffice !== undefined ||
+      data.postCode !== undefined ||
+      data.presentUpazila !== undefined ||
+      data.presentPostOffice !== undefined ||
+      data.presentPostCode !== undefined ||
+      data.presentThana !== undefined ||
+      data.presentDivision !== undefined ||
+      data.presentDistrict !== undefined ||
+      data.presentVillageRoad !== undefined;
 
     if (data.newPassword && String(data.newPassword).length >= 6) {
       updateData.passwordHash = await bcryptUtils.hashPassword(String(data.newPassword));
@@ -513,6 +533,32 @@ export const adminExtendedService = {
         }
       }
 
+      if (hasGranularAddress && updateData.presentAddressDetails === undefined) {
+        const prevDetails =
+          existing.presentAddressDetails && typeof existing.presentAddressDetails === 'object'
+            ? (existing.presentAddressDetails as Record<string, any>)
+            : {};
+        updateData.presentAddressDetails = {
+          ...prevDetails,
+          ...(data.presentDivision !== undefined || data.division !== undefined
+            ? { division: data.presentDivision ?? data.division }
+            : {}),
+          ...(data.presentDistrict !== undefined || data.district !== undefined
+            ? { district: data.presentDistrict ?? data.district }
+            : {}),
+          ...(data.upazila !== undefined || data.presentUpazila !== undefined || data.presentThana !== undefined
+            ? { upazila: data.upazila ?? data.presentUpazila ?? data.presentThana, thana: data.upazila ?? data.presentUpazila ?? data.presentThana }
+            : {}),
+          ...(data.postOffice !== undefined || data.presentPostOffice !== undefined
+            ? { postOffice: data.postOffice ?? data.presentPostOffice }
+            : {}),
+          ...(data.postCode !== undefined || data.presentPostCode !== undefined
+            ? { postCode: data.postCode ?? data.presentPostCode }
+            : {}),
+          ...(data.presentVillageRoad !== undefined ? { villageRoad: data.presentVillageRoad } : {}),
+        };
+      }
+
       return await tx.candidate.update({
         where: { id: candidateId },
         data: updateData,
@@ -520,8 +566,7 @@ export const adminExtendedService = {
     });
 
     await recordAdminAudit('UPDATE_CANDIDATE', 'Candidate', candidateId, { fields: Object.keys(updateData), walletDelta });
-    const { passwordHash: _, ...safe } = result;
-    return { ...safe, walletBalance: Number(safe.walletBalance) };
+    return await adminService.getCandidateById(result.id);
   },
 
   deleteCandidateByAdmin: async (candidateId: string) => {
