@@ -47,6 +47,7 @@ model Candidate {
   quota                   String?     @default("none")
   quotaCertificateUrl     String?
   skills                  Json?       @default("[]")
+  languages               Json?       @default("[]")
   experiences             Json?       @default("[]")
   presentAddressDetails   Json?
   permanentAddressDetails Json?

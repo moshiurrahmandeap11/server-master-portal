@@ -445,7 +445,7 @@ export const adminExtendedService = {
       'address', 'permanentAddress', 'sameAsPresentAddress',
       'maritalStatus', 'religion', 'nationality', 'quota',
       'careerObjective', 'professionalSummary', 'currentPosition', 'currentOrganization',
-      'skills', 'experiences', 'presentAddressDetails', 'permanentAddressDetails', 'careerPreferences',
+      'skills', 'languages', 'experiences', 'presentAddressDetails', 'permanentAddressDetails', 'careerPreferences',
     ];
     for (const k of allowedFields) {
       if (data[k] !== undefined) {

@@ -142,6 +142,7 @@ export const candidateService = {
       'quota',
       'quotaCertificateUrl',
       'skills',
+      'languages',
       'experiences',
       'presentAddressDetails',
       'permanentAddressDetails',
