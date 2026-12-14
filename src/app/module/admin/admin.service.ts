@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import status from 'http-status';
 import { prisma } from '../../lib/prisma';
+import { formatEducationRecord } from '../../utils/educationSync';
 import AppError from '../../errorHelpers/AppError';
 import { ApplicationStatus, JobStatus, Prisma, TransactionStatus, TransactionType } from '../../../generated/prisma';
 import { geminiUtils } from '../../utils/gemini';
@@ -498,12 +499,15 @@ export const adminService = {
       : [];
 
     const { passwordHash: _, ...safeCandidate } = candidate;
-    const mappedEducation = (candidate.educations || []).map((e) => ({
-      ...e,
-      degree: e.examTitle || e.level,
-      subject: e.groupMajor || '',
-      boardOrUniversity: e.boardUniversity || e.institute || '',
-    }));
+    const mappedEducation = (candidate.educations || []).map((e) => {
+      const formatted = formatEducationRecord(e);
+      return {
+        ...formatted,
+        degree: formatted.degree || e.level,
+        subject: e.groupMajor || '',
+        boardOrUniversity: formatted.boardOrUni || e.institute || '',
+      };
+    });
 
     const totalSpent = (candidate.applications || []).reduce((sum, a) => {
       const st = String(a.status || '').toUpperCase();

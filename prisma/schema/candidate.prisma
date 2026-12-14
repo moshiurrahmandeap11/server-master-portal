@@ -5,6 +5,8 @@ model EducationRecord {
   level           String
   examTitle       String
   groupMajor      String?
+  board           String?
+  university      String?
   boardUniversity String?
   institute       String?
   rollNumber      String?

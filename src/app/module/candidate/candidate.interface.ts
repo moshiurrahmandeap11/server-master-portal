@@ -40,6 +40,8 @@ export interface IEducationPayload {
   level: string;
   examTitle: string;
   groupMajor?: string;
+  board?: string;
+  university?: string;
   boardUniversity?: string;
   institute?: string;
   rollNumber?: string;

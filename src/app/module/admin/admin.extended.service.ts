@@ -7,6 +7,7 @@ import AppError from '../../errorHelpers/AppError';
 import { env } from '../../config/env';
 import { bcryptUtils } from '../../utils/bcrypt';
 import { assertAndNormalizeUsernameUpdate, buildAutoUsername, normalizeUsername } from '../../utils/username';
+import { syncCandidateEducations } from '../../utils/educationSync';
 import { geminiUtils } from '../../utils/gemini';
 import { dispatchExternalNotification } from '../../utils/notificationGateway';
 import { sendEmailSafely } from '../../utils/mailer';
@@ -567,10 +568,17 @@ export const adminExtendedService = {
         };
       }
 
-      return await tx.candidate.update({
+      const updatedCandidate = await tx.candidate.update({
         where: { id: candidateId },
         data: updateData,
       });
+
+      const incomingEdu = data.education !== undefined ? data.education : data.educations;
+      if (Array.isArray(incomingEdu)) {
+        await syncCandidateEducations(tx, candidateId, incomingEdu);
+      }
+
+      return updatedCandidate;
     });
 
     await recordAdminAudit('UPDATE_CANDIDATE', 'Candidate', candidateId, { fields: Object.keys(updateData), walletDelta });

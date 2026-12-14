@@ -19,6 +19,8 @@ export const candidateValidation = {
       level: z.string().min(1, 'শিক্ষাগত লেভেল প্রদান করুন (যেমন: SSC/HSC/Graduation)'),
       examTitle: z.string().min(1, 'পরীক্ষার নাম দিন'),
       groupMajor: z.string().optional(),
+      board: z.string().optional(),
+      university: z.string().optional(),
       boardUniversity: z.string().optional(),
       institute: z.string().optional(),
       rollNumber: z.string().optional(),
