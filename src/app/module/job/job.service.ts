@@ -217,8 +217,19 @@ const isPrivateJobRecord = (job: any): boolean => {
   if (GOVT_AUTONOMOUS_ORG_RE.test(orgAndTitle)) return false;
   const slug = String(job.category?.slug || '').toLowerCase();
   const id = String(job.category?.id || job.categoryId || '').toLowerCase();
-  return ['private', 'private-jobs', 'cat-private', 'it', 'cat-it', 'ngo', 'ngo-jobs', 'cat-ngo'].includes(slug) ||
-    ['private', 'private-jobs', 'cat-private', 'it', 'cat-it', 'ngo', 'cat-ngo'].includes(id);
+  const catBn = String(job.category?.titleBn || '').toLowerCase();
+  const subChannel = String(instr.submissionChannel || elig.submissionChannel || '').toLowerCase();
+  const extUrl = String(instr.externalApplyUrl || elig.externalApplyUrl || '');
+  const srcUrl = String(job.sourceUrl || '');
+  return (
+    ['private', 'private-jobs', 'cat-private', 'it', 'cat-it', 'ngo', 'ngo-jobs', 'cat-ngo'].includes(slug) ||
+    ['private', 'private-jobs', 'cat-private', 'it', 'cat-it', 'ngo', 'ngo-jobs', 'cat-ngo'].includes(id) ||
+    catBn.includes('বেসরকারি') ||
+    catBn.includes('প্রাইভেট') ||
+    ['external', 'assisted', 'email'].includes(subChannel) ||
+    Boolean(extUrl) ||
+    /bdjobs\.com/i.test(srcUrl)
+  );
 };
 
 const matchesCategoryFilter = (job: any, rawCat: string): boolean => {
