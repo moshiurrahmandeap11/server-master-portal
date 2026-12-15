@@ -1119,7 +1119,7 @@ export const jobService = {
       }),
       prisma.jobCircular.findMany({
         where: { status: JobStatus.PUBLISHED, deletedAt: null },
-        select: { id: true, categoryId: true, category: true, title: true, titleBn: true, organization: true, deadline: true, eligibility: true, instructions: true },
+        select: { id: true, categoryId: true, category: true, title: true, titleBn: true, organization: true, deadline: true, eligibility: true, instructions: true, sourceUrl: true },
       }),
     ]);
 
@@ -1137,11 +1137,10 @@ export const jobService = {
         catIdLow.includes('private') ||
         catBnLow.includes('বেসরকারি');
 
-      const matched = activeJobs.filter((j) => {
-        if (isPrivateCategory) return isPrivateJobRecord(j);
-        if (j.categoryId === cat.id) return true;
-        return !j.categoryId && inferCatMatch(cat.slug, j);
-      });
+      const catSlug = String(cat.slug || cat.id || '').toLowerCase();
+      const matched = activeJobs.filter((j) =>
+        isPrivateCategory ? isPrivateJobRecord(j) : matchesCategoryFilter(j, catSlug)
+      );
       const resolvedCount = matched.length;
       return {
         ...cat,
