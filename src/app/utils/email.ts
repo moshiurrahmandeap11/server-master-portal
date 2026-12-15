@@ -73,7 +73,7 @@ export const emailUtils = {
         }).catch((err) => {
           console.error('[emailUtils] Failed to send email via SMTP:', err.message);
         });
-      } else {
+      } else if (env.NODE_ENV !== 'production') {
         console.log(`[DEV EMAIL] Target: ${to} | Type: ${type} | OTP: ${otp}`);
       }
 
