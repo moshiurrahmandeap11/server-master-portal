@@ -13,8 +13,8 @@ const storage = multer.diskStorage({
     cb(null, uploadDir);
   },
   filename: (req: any, file, cb) => {
-    const candidateId = req.user?.candidateId || req.user?.userId || 'guest';
-    const docType = (req.body?.docType || 'doc').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const candidateId = req.params?.id || req.body?.candidateId || req.user?.candidateId || req.user?.userId || 'guest';
+    const docType = (req.body?.docType || req.body?.type || 'doc').replace(/[^a-zA-Z0-9_-]/g, '_');
     const ext = path.extname(file.originalname).toLowerCase() || '.jpg';
     const safeExt = ['.pdf', '.jpg', '.jpeg', '.png', '.webp'].includes(ext) ? ext : '.jpg';
     const filename = `${candidateId}_${docType}_${Date.now()}${safeExt}`;

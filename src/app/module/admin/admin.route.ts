@@ -6,7 +6,8 @@ import { applicationController } from '../application/application.controller';
 import { checkAuth } from '../../middleware/checkAuth';
 import { catchAsync } from '../../shared/catchAsync';
 import { UserRole } from '../../../generated/prisma';
-import { applicantCopyUpload, circularPdfUpload, mediaUpload } from '../../utils/upload';
+import { applicantCopyUpload, circularPdfUpload, documentUpload, mediaUpload } from '../../utils/upload';
+import { documentController } from '../candidate/document.controller';
 import { authController } from '../auth/auth.controller';
 import { authValidation } from '../auth/auth.validation';
 import { validateRequest } from '../../middleware/validateRequest';
@@ -213,6 +214,7 @@ router.post('/certificates/verify', adminExtendedController.verifyCertificate);
 router.get('/documents', adminExtendedController.getCertificatesQueue);
 router.post('/documents/verify', adminExtendedController.verifyCertificate);
 router.patch('/documents/:id', adminExtendedController.verifyCertificate);
+router.post('/candidates/:id/documents', documentUpload.single('file'), documentController.adminUploadDocument);
 
 // Testing Spider Hub
 router.get('/testing/runs', adminController.getTestingRuns);
