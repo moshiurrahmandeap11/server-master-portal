@@ -488,9 +488,8 @@ export const candidateService = {
   // Job Recommendations
   getRecommendations: async (candidateId: string, query: any) => {
     const limit = Math.max(1, Math.min(100, Number(query?.limit) || 20));
-    const minScore = Number(query?.minScore) || 25;
 
-    const [candidate, jobs] = await Promise.all([
+    const [candidate, jobs, matchingConfig] = await Promise.all([
       prisma.candidate.findUnique({
         where: { id: candidateId },
         include: { educations: true, documents: true },
@@ -501,7 +500,23 @@ export const candidateService = {
         take: 120,
         orderBy: { createdAt: 'desc' },
       }),
+      prisma.matchingConfig.findUnique({ where: { id: 'global' } }).catch(() => null),
     ]);
+
+    const rawMinScore = query?.minScore !== undefined && query?.minScore !== ''
+      ? Number(query.minScore)
+      : Number(matchingConfig?.minScore ?? 25);
+    const minScore = Number.isFinite(rawMinScore) ? rawMinScore : 25;
+
+    const cfgEdu = Math.max(0, Number(matchingConfig?.educationWeight ?? 40));
+    const cfgSkills = Math.max(0, Number(matchingConfig?.skillsWeight ?? 30));
+    const cfgDistrict = Math.max(0, Number(matchingConfig?.districtWeight ?? 15));
+    const cfgAge = Math.max(0, Number(matchingConfig?.ageWeight ?? 15));
+    const totalCfgWeight = cfgEdu + cfgSkills + cfgDistrict + cfgAge || 100;
+    const eduMax = (cfgEdu / totalCfgWeight) * 80;
+    const skillsMax = (cfgSkills / totalCfgWeight) * 80;
+    const locMax = (cfgDistrict / totalCfgWeight) * 80;
+    const ageMax = (cfgAge / totalCfgWeight) * 80;
 
     if (!candidate) throw new AppError(status.NOT_FOUND, 'প্রার্থী অ্যাকাউন্ট পাওয়া যায়নি।');
 
@@ -721,29 +736,29 @@ export const candidateService = {
         let eduMatched = false;
         let locationMatched = false;
 
-        // 1. Age score (up to 15)
+        // 1. Age score (dynamic from MatchingConfig.ageWeight)
         if (ageObj) {
-          score += 15;
+          score += ageMax;
           reasons.push(`বয়সসীমা (${minAge}-${maxAllowed} বছর) পূরণ হয়েছে`);
         } else {
-          score += 5;
+          score += ageMax * 0.33;
           gaps.push('জন্মতারিখ যুক্ত করলে বয়সের যোগ্যতা যাচাই হবে');
         }
 
-        // 2. Education score (up to 25)
+        // 2. Education score (dynamic from MatchingConfig.educationWeight)
         let eduScore = 40;
         if (userEduList.length > 0 && eduEligible) {
           const isSpecificEdu = Boolean(reqEdu && !/বিজ্ঞপ্তি|যেকোনো/.test(reqEdu));
-          score += isSpecificEdu ? 25 : 18;
+          score += isSpecificEdu ? eduMax : eduMax * 0.72;
           eduScore = isSpecificEdu ? 100 : 80;
           eduMatched = true;
           reasons.push('শিক্ষাগত যোগ্যতা মিলেছে');
         } else {
-          score += 8;
+          score += eduMax * 0.32;
           gaps.push('প্রোফাইলে শিক্ষাগত যোগ্যতা যুক্ত করুন');
         }
 
-        // 3. Location score (up to 15)
+        // 3. Location score (dynamic from MatchingConfig.districtWeight)
         const targetDistricts = Array.from(new Set([userDistrict, ...prefDistricts].filter(Boolean)));
         const exactLocationHit = targetDistricts.some(
           (dist) =>
@@ -754,24 +769,24 @@ export const candidateService = {
         const divisionHit = Boolean(userDivision && jobBlob.includes(userDivision));
         let locScore = 60;
         if (exactLocationHit || divisionHit) {
-          score += 15;
+          score += locMax;
           locScore = 100;
           locationMatched = true;
           reasons.push(`পছন্দের লোকেশন (${candidate.district || prefDistricts[0] || candidate.division}) মিলেছে`);
         } else if (isAllDistricts) {
-          score += 10;
+          score += locMax * 0.67;
           locScore = 80;
           reasons.push('সকল জেলার প্রার্থী আবেদন করতে পারবেন');
         }
 
-        // 4. Skills & Preferred Job Title score (up to 25)
+        // 4. Skills & Preferred Job Title score (dynamic from MatchingConfig.skillsWeight)
         const allSkillTerms = Array.from(new Set([...candidateSkills, ...prefJobTitles]));
         const matchedSkills = allSkillTerms.filter((sk) => sk.length >= 2 && jobBlob.includes(sk));
         let skillsScore = 0;
-        if (matchedSkills.length > 0) {
-          const pts = Math.min(25, 13 + matchedSkills.length * 6);
+        if (matchedSkills.length > 0 && skillsMax > 0) {
+          const pts = Math.min(skillsMax, skillsMax * (0.52 + matchedSkills.length * 0.24));
           score += pts;
-          skillsScore = Math.min(100, Math.round((pts / 25) * 100));
+          skillsScore = Math.min(100, Math.round((pts / skillsMax) * 100));
           skillMatched = true;
           reasons.push(`দক্ষতা/পদবী মিলেছে: ${matchedSkills.slice(0, 3).join(', ')}`);
         } else if (allSkillTerms.length === 0) {
