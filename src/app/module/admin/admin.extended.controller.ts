@@ -620,10 +620,13 @@ export const adminExtendedController = {
       return res.status(200).json({ success: true });
     }
     if (req.method === 'POST') {
-      const fromPath = String(req.body.fromPath ?? req.body.sourcePath ?? '').trim();
-      const toPath = String(req.body.toPath ?? req.body.targetPath ?? '').trim();
-      if (!fromPath || !toPath) {
-        return res.status(400).json({ success: false, error: 'fromPath এবং toPath উভয়ই আবশ্যক।' });
+      const rawFrom = req.body?.fromPath ?? req.body?.sourcePath;
+      const rawTo = req.body?.toPath ?? req.body?.targetPath;
+      const fromPath = typeof rawFrom === 'string' ? rawFrom.trim() : '';
+      const toPath = typeof rawTo === 'string' ? rawTo.trim() : '';
+      const isBadPath = (p: string) => !p || ['undefined', 'null', '/undefined', '/null'].includes(p.toLowerCase());
+      if (isBadPath(fromPath) || isBadPath(toPath)) {
+        return res.status(400).json({ success: false, error: 'সঠিক fromPath এবং toPath উভয়ই আবশ্যক।' });
       }
       const rule = await prisma.redirectRule.upsert({
         where: { fromPath },

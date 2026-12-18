@@ -421,7 +421,14 @@ router.get('/email/status', (_req, res) => {
 });
 router.get('/redirects', catchAsync(async (_req, res) => {
   const { prisma } = await import('../../lib/prisma');
-  const redirects = await prisma.redirectRule.findMany({ orderBy: { createdAt: 'desc' } });
+  const raw = await prisma.redirectRule.findMany({ orderBy: { createdAt: 'desc' } });
+  const redirects = raw.filter(
+    (r) =>
+      r.fromPath &&
+      r.toPath &&
+      !['undefined', 'null', '/undefined', '/null'].includes(r.fromPath.trim().toLowerCase()) &&
+      !['undefined', 'null', '/undefined', '/null'].includes(r.toPath.trim().toLowerCase()),
+  );
   return res.status(200).json({ success: true, redirects, data: redirects });
 }));
 router.post('/redirects', adminExtendedController.manageRedirects);
