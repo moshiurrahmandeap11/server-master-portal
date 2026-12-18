@@ -91,9 +91,31 @@ export const formatJobItem = (j: any) => {
     smsPrefix: j.smsPrefix || instrObj.smsPrefix || '',
     smsFormat: j.smsFormat || instrObj.smsFormat || '',
     feeRange: j.feeRange || instrObj.feeRange || (officialFeeNum > 0 ? `৳${officialFeeNum}` : 'বিনামূল্যে / বিজ্ঞপ্তি অনুযায়ী'),
-    jobType: String(j.jobType || eligObj.jobType || instrObj.jobType || (['private', 'private-jobs', 'it', 'ngo', 'ngo-jobs'].includes(catSlug) ? 'PRIVATE' : 'GOVERNMENT')).toUpperCase(),
+    jobType: (() => {
+      const catLower = String(catSlug || '').toLowerCase();
+      const catIdLower = String(j.categoryId || j.category?.id || '').toLowerCase();
+      return String(
+        j.jobType ||
+        eligObj.jobType ||
+        instrObj.jobType ||
+        (['private', 'private-jobs', 'cat-private', 'it', 'it-jobs', 'cat-it', 'ngo', 'ngo-jobs', 'cat-ngo'].includes(catLower) ||
+         ['private', 'private-jobs', 'cat-private', 'it', 'cat-it', 'ngo', 'ngo-jobs', 'cat-ngo'].includes(catIdLower) ||
+         ['external', 'assisted', 'email'].includes(String(j.submissionChannel || instrObj.submissionChannel || eligObj.submissionChannel || '').toLowerCase())
+          ? 'PRIVATE'
+          : 'GOVERNMENT')
+      ).toUpperCase();
+    })(),
     jobLocation: j.jobLocation || eligObj.jobLocation || instrObj.jobLocation || j.districts || eligObj.districts || 'বাংলাদেশ',
-    eligibleDistricts: j.eligibleDistricts || eligObj.eligibleDistricts || (String(eligObj.jobType || instrObj.jobType || '').toUpperCase() === 'PRIVATE' ? 'সকল জেলা' : (j.districts ?? eligObj.districts ?? 'সকল জেলা')),
+    eligibleDistricts: (() => {
+      const catLower = String(catSlug || '').toLowerCase();
+      const catIdLower = String(j.categoryId || j.category?.id || '').toLowerCase();
+      const isPriv =
+        String(j.jobType || eligObj.jobType || instrObj.jobType || '').toUpperCase() === 'PRIVATE' ||
+        ['private', 'private-jobs', 'cat-private', 'it', 'it-jobs', 'cat-it', 'ngo', 'ngo-jobs', 'cat-ngo'].includes(catLower) ||
+        ['private', 'private-jobs', 'cat-private', 'it', 'cat-it', 'ngo', 'ngo-jobs', 'cat-ngo'].includes(catIdLower) ||
+        ['external', 'assisted', 'email'].includes(String(j.submissionChannel || instrObj.submissionChannel || eligObj.submissionChannel || '').toLowerCase());
+      return j.eligibleDistricts || eligObj.eligibleDistricts || (isPriv ? 'সকল জেলা' : (j.districts ?? eligObj.districts ?? 'সকল জেলা'));
+    })(),
     submissionChannel: j.submissionChannel || instrObj.submissionChannel || eligObj.submissionChannel || (String(eligObj.jobType || instrObj.jobType || '').toUpperCase() === 'PRIVATE' ? 'external' : 'teletalk'),
     externalApplyUrl: j.externalApplyUrl || instrObj.externalApplyUrl || eligObj.externalApplyUrl || j.sourceUrl || '',
     experience: j.experience || instrObj.experience || eligObj.experience || '',
