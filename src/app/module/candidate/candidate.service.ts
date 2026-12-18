@@ -64,6 +64,8 @@ export const candidateService = {
           type: d.slotType || (d.type === 'PHOTO_300x300' ? 'photo' : d.type === 'SIGNATURE_300x80' ? 'signature' : String(d.type).toLowerCase()),
         };
       }),
+      careerPreferences: (safeProfile as any).careerPreferences || {},
+      summary: safeProfile.professionalSummary ?? (safeProfile as any).careerPreferences?.summary ?? '',
       walletBalance: Number(safeProfile.walletBalance || 0),
       profileCompleteness: computeProfileCompleteness(safeProfile as any),
     };
@@ -158,6 +160,9 @@ export const candidateService = {
         updateData[col] = payload[col];
       }
     }
+    if (payload.summary !== undefined && payload.professionalSummary === undefined) {
+      updateData.professionalSummary = payload.summary;
+    }
     if (payload.photoUrl === '' || payload.photoUrl === null) {
       updateData.avatarUrl = '';
     }
@@ -243,6 +248,8 @@ export const candidateService = {
         dataUrl: d.fileUrl,
         type: d.slotType || (d.type === 'PHOTO_300x300' ? 'photo' : d.type === 'SIGNATURE_300x80' ? 'signature' : String(d.type).toLowerCase()),
       })),
+      careerPreferences: (safeProfile as any).careerPreferences || {},
+      summary: safeProfile.professionalSummary ?? (safeProfile as any).careerPreferences?.summary ?? '',
       walletBalance: Number(safeProfile.walletBalance || 0),
       profileCompleteness: computeProfileCompleteness(safeProfile as any),
     };
@@ -901,6 +908,7 @@ export const candidateService = {
             : `বয়সসীমা: ${minAge}-${maxAllowed} বছর`,
           isDepartmentalQuota: isDepartmental,
           eligiblePositions,
+          isPartiallyEligible: positionsArr.length > 0 && eligiblePositions.length < positionsArr.length,
           totalPositionsCount: positionsArr.length,
           matchScore: overallScore,
           matchReasons: reasons,

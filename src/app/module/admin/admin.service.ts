@@ -137,6 +137,7 @@ async function dispatchJobPublishAlerts(job: any) {
     const jobTitle = job.titleBn || job.title || 'নতুন চাকরির বিজ্ঞপ্তি';
     const positionsArr = Array.isArray(job.positions) && job.positions.length > 0 ? (job.positions as any[]) : [{}];
     const notifiedEmails = new Set<string>();
+    const emailTasks: Array<() => Promise<boolean>> = [];
     const notifBatch: Array<{
       id: string;
       candidateId: string;
@@ -198,16 +199,17 @@ async function dispatchJobPublishAlerts(job: any) {
       if (cand.email && wantsEmail) {
         notifiedEmails.add(cand.email.toLowerCase());
         const emailRecipient = cand.email;
-        sendEmailSafely({
-          to: emailRecipient,
-          subject: `নতুন নিয়োগ বিজ্ঞপ্তি: ${job.organization} — ${jobTitle}`,
-          html: `<p>প্রিয় ${cand.name || 'প্রার্থী'},</p><p>আপনার শিক্ষাগত যোগ্যতা, বয়স ও জেলা অনুযায়ী <strong>${job.organization}</strong>-এর নতুন নিয়োগ বিজ্ঞপ্তি প্রকাশিত হয়েছে:</p><p><strong>${jobTitle}</strong></p>${eligiblePostNames ? `<p>যোগ্য পদসমূহ: <strong>${eligiblePostNames}</strong></p>` : ''}<p><a href="https://job-portal.moshiur.pro/jobs/${job.slug || job.id}">বিস্তারিত দেখুন ও আবেদন করুন</a></p>`,
-        })
-          .then((sent) => {
-            if (!sent) {
-              console.warn(`[dispatchJobPublishAlerts] Email delivery returned false for ${emailRecipient}`);
-            }
-            return prisma.notificationDelivery.create({
+        emailTasks.push(async () => {
+          const sent = await sendEmailSafely({
+            to: emailRecipient,
+            subject: `নতুন নিয়োগ বিজ্ঞপ্তি: ${job.organization} — ${jobTitle}`,
+            html: `<p>প্রিয় ${cand.name || 'প্রার্থী'},</p><p>আপনার শিক্ষাগত যোগ্যতা, বয়স ও জেলা অনুযায়ী <strong>${job.organization}</strong>-এর নতুন নিয়োগ বিজ্ঞপ্তি প্রকাশিত হয়েছে:</p><p><strong>${jobTitle}</strong></p>${eligiblePostNames ? `<p>যোগ্য পদসমূহ: <strong>${eligiblePostNames}</strong></p>` : ''}<p><a href="https://job-portal.moshiur.pro/jobs/${job.slug || job.id}">বিস্তারিত দেখুন ও আবেদন করুন</a></p>`,
+          });
+          if (!sent) {
+            console.warn(`[dispatchJobPublishAlerts] Email delivery returned false for ${emailRecipient}`);
+          }
+          await prisma.notificationDelivery
+            .create({
               data: {
                 id: `DLV-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
                 channel: 'email',
@@ -224,9 +226,10 @@ async function dispatchJobPublishAlerts(job: any) {
                   })),
                 },
               },
-            });
-          })
-          .catch(() => {});
+            })
+            .catch(() => {});
+          return sent;
+        });
       }
     }
 
@@ -238,24 +241,45 @@ async function dispatchJobPublishAlerts(job: any) {
       const em = String(sub.email || '').trim().toLowerCase();
       if (!em || !em.includes('@') || notifiedEmails.has(em)) continue;
       notifiedEmails.add(em);
-      sendEmailSafely({
-        to: em,
-        subject: `জব অ্যালার্ট: ${job.organization} — ${jobTitle}`,
-        html: `<p><strong>${job.organization}</strong>-এর নতুন নিয়োগ বিজ্ঞপ্তি প্রকাশিত হয়েছে:</p><p><strong>${jobTitle}</strong></p><p><a href="https://job-portal.moshiur.pro/jobs/${job.slug || job.id}">বিস্তারিত দেখুন ও আবেদন করুন</a></p>`,
-      }).catch(() => {});
-      prisma.notificationDelivery
-        .create({
-          data: {
-            id: `DLV-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
-            channel: 'email',
-            recipient: em,
-            title: `জব অ্যালার্ট: ${jobTitle}`,
-            message: `${job.organization}: ${jobTitle}`,
-            status: 'sent',
-            jobId: job.id,
-          },
-        })
-        .catch(() => {});
+      emailTasks.push(async () => {
+        const sent = await sendEmailSafely({
+          to: em,
+          subject: `জব অ্যালার্ট: ${job.organization} — ${jobTitle}`,
+          html: `<p><strong>${job.organization}</strong>-এর নতুন নিয়োগ বিজ্ঞপ্তি প্রকাশিত হয়েছে:</p><p><strong>${jobTitle}</strong></p><p><a href="https://job-portal.moshiur.pro/jobs/${job.slug || job.id}">বিস্তারিত দেখুন ও আবেদন করুন</a></p>`,
+        });
+        if (!sent) {
+          console.warn(`[dispatchJobPublishAlerts] Subscriber email delivery returned false for ${em}`);
+        }
+        await prisma.notificationDelivery
+          .create({
+            data: {
+              id: `DLV-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+              channel: 'email',
+              recipient: em,
+              title: `জব অ্যালার্ট: ${jobTitle}`,
+              message: `${job.organization}: ${jobTitle}`,
+              status: sent ? 'sent' : 'failed',
+              jobId: job.id,
+            },
+          })
+          .catch(() => {});
+        return sent;
+      });
+    }
+
+    let sentCount = 0;
+    let failedCount = 0;
+    for (let i = 0; i < emailTasks.length; i += 10) {
+      const chunkResults = await Promise.allSettled(emailTasks.slice(i, i + 10).map((fn) => fn()));
+      for (const r of chunkResults) {
+        if (r.status === 'fulfilled' && r.value) sentCount++;
+        else failedCount++;
+      }
+    }
+    if (notifBatch.length > 0 || emailTasks.length > 0) {
+      console.log(
+        `[dispatchJobPublishAlerts] job=${job.id} inApp=${notifBatch.length} emailSent=${sentCount} emailFailed=${failedCount}`,
+      );
     }
   } catch (err: any) {
     console.warn('[dispatchJobPublishAlerts] skipped:', err?.message);
@@ -534,6 +558,7 @@ export const adminService = {
 
     return {
       ...safeCandidate,
+      nidNumber: candidate.nid || '',
       quota: normalizedQuota,
       savedJobs: enrichedSavedJobs,
       skills: Array.isArray((safeCandidate as any).skills) ? (safeCandidate as any).skills : [],

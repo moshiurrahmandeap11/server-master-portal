@@ -2159,11 +2159,19 @@ export const adminExtendedService = {
     const failedQueue = queue.filter((q) => String(q.status).toLowerCase() === 'failed').length;
     const successRatePercentage = queue.length > 0 ? Math.round(((queue.length - failedQueue) / queue.length) * 100) : 100;
 
-    const redirects = redirectsRaw.map((r) => ({
-      ...r,
-      sourcePath: r.fromPath,
-      targetPath: r.toPath,
-    }));
+    const redirects = redirectsRaw
+      .filter((r) => Boolean(String(r.fromPath || '').trim()) && Boolean(String(r.toPath || '').trim()))
+      .map((r) => {
+        const fromPath = String(r.fromPath).trim();
+        const toPath = String(r.toPath).trim();
+        return {
+          ...r,
+          fromPath,
+          toPath,
+          sourcePath: fromPath,
+          targetPath: toPath,
+        };
+      });
 
     const analytics = {
       totalPublished,

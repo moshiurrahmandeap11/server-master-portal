@@ -428,6 +428,7 @@ export const jobController = {
             if (value) {
               totalBytes += value.byteLength;
               if (totalBytes > MAX_MEDIA_BYTES) {
+                await reader.cancel().catch(() => {});
                 controller.abort();
                 return res.status(413).json({ success: false, message: 'ফাইলের আকার নির্ধারিত সীমার চেয়ে বড়।' });
               }
@@ -436,6 +437,9 @@ export const jobController = {
           }
         }
         const finalBuf = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+        if (finalBuf.length === 0) {
+          return res.status(502).json({ success: false, message: 'ফাইলের কন্টেন্ট খালি পাওয়া গেছে।' });
+        }
         const { contentType, disposition } = detectMediaHeaders(
           finalBuf,
           currentUrl,

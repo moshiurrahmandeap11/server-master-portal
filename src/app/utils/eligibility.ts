@@ -135,7 +135,7 @@ export function getRequiredEduRank(reqText: string): { rank: number; requiresMbb
   if (/(মাস্টার্স|স্নাতকোত্তর|master|msc|m\.sc|mba|m\.com|kamil|কামিল)/.test(lower)) {
     return { rank: 4, requiresMbbs: false };
   }
-  if (/(স্নাতক|ডিগ্রি|অনার্স|honour|honors|graduate|graduation|bachelor|bsc|b\.sc|bba|bcom|ba\b|fazil|ফাজিল|9th\s*grade|grade[\s-]*9|৯ম\s*গ্রেড|বিসিএস|bcs|assistant\s*director|সহকারী\s*পরিচালক)/.test(lower)) {
+  if (/(স্নাতক|ডিগ্রি|অনার্স|honour|honors|graduate|graduation|undergraduate|bachelor|\bb\.?\s?(?:sc|a|com|ba)\b|bsc|bba|bcom|fazil|ফাজিল|9th\s*grade|grade[\s-]*9|৯ম\s*গ্রেড|বিসিএস|bcs|assistant\s*director|সহকারী\s*পরিচালক)/.test(lower)) {
     return { rank: 3, requiresMbbs: false };
   }
   if (/(ডিপ্লোমা|diploma|এইচএসসি|hsc|উচ্চ\s*মাধ্যমিক|আলিম|alim)/.test(lower)) {
@@ -252,7 +252,15 @@ export function evaluatePositionEligibility(
   const isGenericEdu = !rawPosEdu || /^(বিজ্ঞপ্তি|যেকোনো|any|সকল)/.test(rawPosEdu.toLowerCase());
   const titleAndGradeContext = `${posTitle} ${pos?.grade || ''} ${job.titleBn || ''} ${job.title || ''} ${jobEligibility.grade || ''}`;
   const reqEduText = isGenericEdu ? titleAndGradeContext : `${rawPosEdu} ${posTitle}`;
-  const { rank: reqRank, requiresMbbs } = getRequiredEduRank(reqEduText);
+  let { rank: reqRank, requiresMbbs } = getRequiredEduRank(reqEduText);
+  if (
+    reqRank === 0 &&
+    !requiresMbbs &&
+    /(executive|sales\s*&\s*marketing|assistant\s*director|সহকারী\s*পরিচালক|অফিসার|officer|\bacc\b)/i.test(titleAndGradeContext) &&
+    !/(ssc|hsc|এসএসসি|এইচএসসি|পিয়ন|অফিস\s*সহায়ক|নিরাপত্তা|গার্ড|মালি|ড্রাইভার)/i.test(titleAndGradeContext)
+  ) {
+    reqRank = 3;
+  }
   const eduProfile = getCandidateEduProfile(candidate.educations || []);
 
   if (reqRank > 0 || requiresMbbs) {

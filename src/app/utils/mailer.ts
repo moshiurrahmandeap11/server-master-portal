@@ -21,6 +21,8 @@ function getTransporter(): Transporter | null {
     port: Number(process.env.SMTP_PORT || 587),
     secure: Number(process.env.SMTP_PORT || 587) === 465,
     auth: { user, pass },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
   });
   return cachedTransporter;
 }
@@ -29,7 +31,8 @@ export async function sendEmailSafely(payload: EmailPayload): Promise<boolean> {
   if (!payload.to || !payload.to.includes('@')) return false;
 
   const resendKey = process.env.RESEND_API_KEY;
-  const fromAddr = process.env.RESEND_FROM_EMAIL || process.env.EMAIL_FROM || 'চাকরি সেবা <noreply@moshiur.pro>';
+  const resendFromAddr =
+    process.env.RESEND_FROM_EMAIL || process.env.EMAIL_FROM || 'চাকরি সেবা <noreply@moshiur.pro>';
 
   if (resendKey) {
     try {
@@ -40,7 +43,7 @@ export async function sendEmailSafely(payload: EmailPayload): Promise<boolean> {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          from: fromAddr,
+          from: resendFromAddr,
           to: [payload.to],
           subject: payload.subject,
           html: payload.html,
@@ -61,9 +64,20 @@ export async function sendEmailSafely(payload: EmailPayload): Promise<boolean> {
     return false;
   }
 
+  const smtpUser = process.env.SMTP_USER;
+  const rawSmtpFrom = process.env.SMTP_FROM || '';
+  const smtpFromAddr =
+    rawSmtpFrom && rawSmtpFrom.includes('@')
+      ? rawSmtpFrom.includes('<')
+        ? rawSmtpFrom
+        : `চাকরি সেবা <${smtpUser || rawSmtpFrom}>`
+      : smtpUser
+      ? `চাকরি সেবা <${smtpUser}>`
+      : resendFromAddr;
+
   try {
     await transporter.sendMail({
-      from: fromAddr,
+      from: smtpFromAddr,
       to: payload.to,
       subject: payload.subject,
       html: payload.html,
@@ -71,7 +85,7 @@ export async function sendEmailSafely(payload: EmailPayload): Promise<boolean> {
     });
     return true;
   } catch (err: any) {
-    console.warn('[mailer] SMTP failed:', err?.message);
+    console.warn(`[mailer] SMTP failed for ${payload.to} (from=${smtpFromAddr}):`, err?.message);
     return false;
   }
 }

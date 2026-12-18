@@ -213,10 +213,13 @@ const isPrivateJobRecord = (job: any): boolean => {
   const explicitType = String(job.jobType || elig.jobType || instr.jobType || '').toUpperCase();
   if (explicitType === 'PRIVATE') return true;
   if (explicitType === 'GOVERNMENT') return false;
-  const orgAndTitle = `${job.organization || ''} ${job.title || ''} ${job.titleBn || ''}`;
-  if (GOVT_AUTONOMOUS_ORG_RE.test(orgAndTitle)) return false;
+  const orgText = `${job.organization || ''}`;
+  if (GOVT_AUTONOMOUS_ORG_RE.test(orgText)) return false;
   const slug = String(job.category?.slug || '').toLowerCase();
   const id = String(job.category?.id || job.categoryId || '').toLowerCase();
+  if (['govt', 'government-jobs', 'bcs', 'cat-govt'].includes(slug) || ['govt', 'government-jobs', 'bcs', 'cat-govt'].includes(id)) {
+    return false;
+  }
   const catBn = String(job.category?.titleBn || '').toLowerCase();
   const subChannel = String(instr.submissionChannel || elig.submissionChannel || '').toLowerCase();
   const extUrl = String(instr.externalApplyUrl || elig.externalApplyUrl || '');
@@ -402,7 +405,7 @@ const applyJobFilters = (jobs: any[], filters: IJobQueryFilters): any[] => {
   const searchTerm = (filters.searchTerm || filters.search || filters.q || '').trim();
   const category = (filters.category || filters.categoryId || '').trim();
   const jobTypeFilter = (filters.jobType || '').trim().toUpperCase();
-  const education = (filters.education || '').trim();
+  const education = (filters.education || (filters as any).minEducation || '').trim();
   const deadlineFilter = (filters.deadlineFilter || filters.deadline || (String(filters.closingSoon) === 'true' ? '3d' : '')).trim();
   const publishedFilter = (filters.publishedFilter || filters.publishedAt || '').trim();
   const statusFilter = (filters.statusFilter || '').trim().toLowerCase();
@@ -428,8 +431,12 @@ const applyJobFilters = (jobs: any[], filters: IJobQueryFilters): any[] => {
     }
 
     if (district && district !== 'all') {
-      const distText = String((job.eligibility as any)?.districts || '').toLowerCase();
-      if (distText && !distText.includes('সকল') && !distText.includes('all') && !distText.includes(district)) {
+      const elig = (job.eligibility as any) || {};
+      const isPrivate = isPrivateJobRecord(job);
+      const distText = String(
+        elig.eligibleDistricts || (job as any).eligibleDistricts || (isPrivate ? '' : elig.districts) || ''
+      ).toLowerCase();
+      if (distText && !distText.includes('সকল') && !distText.includes('সব') && !distText.includes('সমগ্র') && !distText.includes('all') && !distText.includes(district)) {
         return false;
       }
     }
