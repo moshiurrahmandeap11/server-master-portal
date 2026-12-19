@@ -8,6 +8,7 @@ import { env } from '../../config/env';
 import { bcryptUtils } from '../../utils/bcrypt';
 import { assertAndNormalizeUsernameUpdate, buildAutoUsername, normalizeUsername } from '../../utils/username';
 import { syncCandidateEducations } from '../../utils/educationSync';
+import { resolveDivisionForDistrict } from '../../utils/bdLocation';
 import { geminiUtils } from '../../utils/gemini';
 import { dispatchExternalNotification } from '../../utils/notificationGateway';
 import { sendEmailSafely } from '../../utils/mailer';
@@ -542,21 +543,45 @@ export const adminExtendedService = {
         }
       }
 
-      if (hasGranularAddress && updateData.presentAddressDetails === undefined) {
+      const effectiveDistrict = updateData.district !== undefined ? updateData.district : existing.district;
+      const explicitDivision = updateData.division !== undefined ? updateData.division : existing.division;
+      updateData.division = resolveDivisionForDistrict(effectiveDistrict, explicitDivision);
+
+      if (data.expectedSalary !== undefined || updateData.careerPreferences !== undefined) {
+        const basePrefs =
+          updateData.careerPreferences && typeof updateData.careerPreferences === 'object'
+            ? updateData.careerPreferences
+            : existing.careerPreferences && typeof existing.careerPreferences === 'object'
+            ? (existing.careerPreferences as Record<string, any>)
+            : {};
+        if (data.expectedSalary !== undefined && (!updateData.careerPreferences || data.careerPreferences?.preferredSalaryMin === undefined)) {
+          const parsedSalary = Number(String(data.expectedSalary).replace(/[^0-9.]/g, ''));
+          updateData.careerPreferences = {
+            ...basePrefs,
+            preferredSalaryMin: Number.isFinite(parsedSalary) && parsedSalary > 0 ? parsedSalary : undefined,
+          };
+        }
+      }
+
+      if (hasGranularAddress || updateData.presentAddressDetails !== undefined) {
         const prevDetails =
-          existing.presentAddressDetails && typeof existing.presentAddressDetails === 'object'
+          updateData.presentAddressDetails && typeof updateData.presentAddressDetails === 'object'
+            ? (updateData.presentAddressDetails as Record<string, any>)
+            : existing.presentAddressDetails && typeof existing.presentAddressDetails === 'object'
             ? (existing.presentAddressDetails as Record<string, any>)
             : {};
+        const resolvedUpz =
+          data.upazila ?? data.presentUpazila ?? data.presentThana ?? prevDetails.upazilaThana ?? prevDetails.upazila ?? prevDetails.thana;
         updateData.presentAddressDetails = {
           ...prevDetails,
           ...(data.presentDivision !== undefined || data.division !== undefined
-            ? { division: data.presentDivision ?? data.division }
+            ? { division: updateData.division ?? data.presentDivision ?? data.division }
             : {}),
           ...(data.presentDistrict !== undefined || data.district !== undefined
             ? { district: data.presentDistrict ?? data.district }
             : {}),
-          ...(data.upazila !== undefined || data.presentUpazila !== undefined || data.presentThana !== undefined
-            ? { upazila: data.upazila ?? data.presentUpazila ?? data.presentThana, thana: data.upazila ?? data.presentUpazila ?? data.presentThana }
+          ...(resolvedUpz !== undefined
+            ? { upazila: resolvedUpz, thana: resolvedUpz, upazilaThana: resolvedUpz }
             : {}),
           ...(data.postOffice !== undefined || data.presentPostOffice !== undefined
             ? { postOffice: data.postOffice ?? data.presentPostOffice }
@@ -613,11 +638,21 @@ export const adminExtendedService = {
       if (!txRow) throw new AppError(status.NOT_FOUND, 'ট্রানজেকশন খুঁজে পাওয়া যায়নি।');
 
       if (txRow.status !== targetStatus) {
+        let nextDescription = txRow.description || '';
+        if (targetStatus === TransactionStatus.COMPLETED && /অপেক্ষমান|pending/i.test(nextDescription)) {
+          nextDescription = nextDescription
+            .replace(/অ্যাডমিন ভেরিফিকেশন অপেক্ষমান।?/g, 'অ্যাডমিন কর্তৃক অনুমোদিত।')
+            .replace(/অপেক্ষমান/g, 'অনুমোদিত');
+        }
         const claimed = await tx.walletTransaction.updateMany({
           where: { id: trxId, status: txRow.status },
           data: {
             status: targetStatus,
-            ...(note ? { description: `${txRow.description || ''} | ${note}` } : {}),
+            ...(note
+              ? { description: `${nextDescription}${nextDescription ? ' | ' : ''}${note}` }
+              : nextDescription !== (txRow.description || '')
+              ? { description: nextDescription }
+              : {}),
           },
         });
         if (claimed.count === 0) {

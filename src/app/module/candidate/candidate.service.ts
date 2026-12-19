@@ -10,7 +10,8 @@ import { uploadBufferToR2IfConfigured, toProtectedPrivateUrl } from '../../utils
 import { sendEmailSafely } from '../../utils/mailer';
 import { evaluatePositionEligibility, getCandidateAgeBounds, computeProfileCompleteness } from '../../utils/eligibility';
 import { assertAndNormalizeUsernameUpdate } from '../../utils/username';
-import { formatEducationRecord, syncCandidateEducations } from '../../utils/educationSync';
+import { formatEducationRecord, sortEducationsHighestFirst, syncCandidateEducations } from '../../utils/educationSync';
+import { resolveDivisionForDistrict } from '../../utils/bdLocation';
 import AppError from '../../errorHelpers/AppError';
 import { IUpdateCandidateProfilePayload, IEducationPayload, IDocumentPayload } from './candidate.interface';
 
@@ -30,7 +31,10 @@ export const candidateService = {
     }
 
     const { passwordHash: _, ...safeProfile } = profile;
-    const mappedEducations = (safeProfile.educations || []).map(formatEducationRecord);
+    const mappedEducations = sortEducationsHighestFirst(
+      (safeProfile.educations || []).map(formatEducationRecord),
+    );
+    const prefs = (safeProfile as any).careerPreferences || {};
 
     const toProtectedDocUrl = (raw?: string | null): string | null =>
       toProtectedPrivateUrl(raw, 'candidate-documents');
@@ -64,8 +68,10 @@ export const candidateService = {
           type: d.slotType || (d.type === 'PHOTO_300x300' ? 'photo' : d.type === 'SIGNATURE_300x80' ? 'signature' : String(d.type).toLowerCase()),
         };
       }),
-      careerPreferences: (safeProfile as any).careerPreferences || {},
-      summary: safeProfile.professionalSummary ?? (safeProfile as any).careerPreferences?.summary ?? '',
+      careerPreferences: prefs,
+      expectedSalary: prefs?.preferredSalaryMin ? String(prefs.preferredSalaryMin) : '',
+      division: resolveDivisionForDistrict(safeProfile.district, safeProfile.division),
+      summary: safeProfile.professionalSummary ?? prefs?.summary ?? '',
       walletBalance: Number(safeProfile.walletBalance || 0),
       profileCompleteness: computeProfileCompleteness(safeProfile as any),
     };
@@ -209,6 +215,31 @@ export const candidateService = {
     const incomingEdu = payload.education !== undefined ? payload.education : payload.educations;
 
     const updated = await prisma.$transaction(async (tx) => {
+      const existing = await tx.candidate.findUnique({
+        where: { id: candidateId },
+        select: { district: true, division: true, careerPreferences: true },
+      });
+
+      const effectiveDistrict = updateData.district !== undefined ? updateData.district : existing?.district;
+      const explicitDivision = updateData.division !== undefined ? updateData.division : existing?.division;
+      if (updateData.district !== undefined || updateData.division !== undefined || existing) {
+        updateData.division = resolveDivisionForDistrict(effectiveDistrict, explicitDivision);
+      }
+
+      if ((payload as any).expectedSalary !== undefined) {
+        const prevPrefs =
+          updateData.careerPreferences && typeof updateData.careerPreferences === 'object'
+            ? updateData.careerPreferences
+            : existing?.careerPreferences && typeof existing.careerPreferences === 'object'
+            ? (existing.careerPreferences as Record<string, any>)
+            : {};
+        const numericSalary = Number(String((payload as any).expectedSalary).replace(/[^0-9.]/g, ''));
+        updateData.careerPreferences = {
+          ...prevPrefs,
+          preferredSalaryMin: Number.isFinite(numericSalary) && numericSalary > 0 ? numericSalary : undefined,
+        };
+      }
+
       // 1. Update Candidate table fields
       await tx.candidate.update({
         where: { id: candidateId },
@@ -235,10 +266,14 @@ export const candidateService = {
     }
 
     const { passwordHash: _, ...safeProfile } = updated;
-    const mappedEducations = (safeProfile.educations || []).map(formatEducationRecord);
+    const mappedEducations = sortEducationsHighestFirst(
+      (safeProfile.educations || []).map(formatEducationRecord),
+    );
+    const updatedPrefs = (safeProfile as any).careerPreferences || {};
 
     return {
       ...safeProfile,
+      division: resolveDivisionForDistrict(safeProfile.district, safeProfile.division),
       education: mappedEducations,
       educations: mappedEducations,
       skills: (safeProfile as any).skills || [],
@@ -248,8 +283,9 @@ export const candidateService = {
         dataUrl: d.fileUrl,
         type: d.slotType || (d.type === 'PHOTO_300x300' ? 'photo' : d.type === 'SIGNATURE_300x80' ? 'signature' : String(d.type).toLowerCase()),
       })),
-      careerPreferences: (safeProfile as any).careerPreferences || {},
-      summary: safeProfile.professionalSummary ?? (safeProfile as any).careerPreferences?.summary ?? '',
+      careerPreferences: updatedPrefs,
+      expectedSalary: updatedPrefs?.preferredSalaryMin ? String(updatedPrefs.preferredSalaryMin) : '',
+      summary: safeProfile.professionalSummary ?? updatedPrefs?.summary ?? '',
       walletBalance: Number(safeProfile.walletBalance || 0),
       profileCompleteness: computeProfileCompleteness(safeProfile as any),
     };

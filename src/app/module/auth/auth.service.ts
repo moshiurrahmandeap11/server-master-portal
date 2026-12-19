@@ -9,6 +9,7 @@ import { env } from '../../config/env';
 import { toProtectedPrivateUrl } from '../../utils/r2Storage';
 import { computeProfileCompleteness } from '../../utils/eligibility';
 import { buildAutoUsername, normalizeUsername } from '../../utils/username';
+import { resolveDivisionForDistrict } from '../../utils/bdLocation';
 import { ISignUpPayload, ILoginPayload, IVerifyOtpPayload, IAuthResponse } from './auth.interface';
 import { OtpType, UserRole, UserStatus } from '../../../generated/prisma';
 
@@ -134,7 +135,7 @@ export const authService = {
         username: cleanUsername,
         passwordHash,
         district: payload.district || 'ঢাকা',
-        division: payload.division || 'ঢাকা',
+        division: resolveDivisionForDistrict(payload.district || 'ঢাকা', payload.division),
         role: UserRole.CANDIDATE,
         isEmailVerified: false,
       },

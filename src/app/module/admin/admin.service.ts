@@ -1,7 +1,8 @@
 import crypto from 'crypto';
 import status from 'http-status';
 import { prisma } from '../../lib/prisma';
-import { formatEducationRecord } from '../../utils/educationSync';
+import { formatEducationRecord, sortEducationsHighestFirst } from '../../utils/educationSync';
+import { resolveDivisionForDistrict } from '../../utils/bdLocation';
 import AppError from '../../errorHelpers/AppError';
 import { ApplicationStatus, JobStatus, Prisma, TransactionStatus, TransactionType } from '../../../generated/prisma';
 import { geminiUtils } from '../../utils/gemini';
@@ -13,6 +14,7 @@ import { sendEmailSafely } from '../../utils/mailer';
 import { env } from '../../config/env';
 import {
   calculateAgeAt,
+  computeProfileCompleteness,
   evaluatePositionEligibility,
   hasDepartmentalQuota,
 } from '../../utils/eligibility';
@@ -452,8 +454,8 @@ export const adminService = {
           walletBalance: true,
           createdAt: true,
           educations: {
-            select: { id: true, level: true, examTitle: true },
-            orderBy: { createdAt: 'desc' },
+            select: { id: true, level: true, examTitle: true, passingYear: true, createdAt: true },
+            orderBy: { passingYear: 'desc' },
           },
           applications: {
             select: { status: true, totalPaid: true, govtFee: true, serviceFee: true },
@@ -481,9 +483,10 @@ export const adminService = {
             : c.quota || 'none';
         return {
           ...rest,
+          division: resolveDivisionForDistrict(c.district, c.division),
           quota: normalizedQuota,
           accountStatus: String(c.status || 'ACTIVE').toLowerCase(),
-          education: (c.educations || []).map((e) => ({
+          education: sortEducationsHighestFirst(c.educations || []).map((e) => ({
             id: e.id,
             level: e.level,
             degree: e.examTitle || e.level,
@@ -524,15 +527,18 @@ export const adminService = {
       : [];
 
     const { passwordHash: _, ...safeCandidate } = candidate;
-    const mappedEducation = (candidate.educations || []).map((e) => {
-      const formatted = formatEducationRecord(e);
-      return {
-        ...formatted,
-        degree: formatted.degree || e.level,
-        subject: e.groupMajor || '',
-        boardOrUniversity: formatted.boardOrUni || e.institute || '',
-      };
-    });
+    const mappedEducation = sortEducationsHighestFirst(
+      (candidate.educations || []).map((e) => {
+        const formatted = formatEducationRecord(e);
+        return {
+          ...formatted,
+          degree: formatted.degree || e.level,
+          subject: e.groupMajor || '',
+          boardOrUniversity: formatted.boardOrUni || e.institute || '',
+        };
+      }),
+    );
+    const prefs = (safeCandidate as any).careerPreferences || null;
 
     const totalSpent = (candidate.applications || []).reduce((sum, a) => {
       const st = String(a.status || '').toUpperCase();
@@ -558,12 +564,15 @@ export const adminService = {
 
     return {
       ...safeCandidate,
+      division: resolveDivisionForDistrict(candidate.district, candidate.division),
       nidNumber: candidate.nid || '',
       quota: normalizedQuota,
       savedJobs: enrichedSavedJobs,
       skills: Array.isArray((safeCandidate as any).skills) ? (safeCandidate as any).skills : [],
       experiences: Array.isArray((safeCandidate as any).experiences) ? (safeCandidate as any).experiences : [],
-      careerPreferences: (safeCandidate as any).careerPreferences || null,
+      careerPreferences: prefs,
+      expectedSalary: prefs?.preferredSalaryMin ? String(prefs.preferredSalaryMin) : '',
+      profileCompleteness: computeProfileCompleteness(safeCandidate as any),
       accountStatus: String(candidate.status || 'ACTIVE').toLowerCase(),
       photoUrl: toProtectedPrivateUrl(candidate.photoUrl || candidate.avatarUrl, 'candidate-documents') || '',
       avatarUrl: toProtectedPrivateUrl(candidate.avatarUrl || candidate.photoUrl, 'candidate-documents') || '',
